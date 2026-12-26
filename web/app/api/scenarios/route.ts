@@ -1,21 +1,15 @@
+import { dashboardAccess } from '../../../../src/dashboard-access'
 import { z } from 'zod'
 import { scenarios, scenarioId, revision } from '../../../../src/scenario-store'
 import { Problem } from '../../../../src/portfolio'
 
 export const dynamic = 'force-dynamic'
 async function route(req: Request) {
-  const host = req.headers.get('host')
-  const origin = req.headers.get('origin')
-  if (
-    !host ||
-    !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ||
-    (origin && origin !== 'http://' + host) ||
-    req.headers.get('x-pilot') !== '1'
-  )
-    return new Response(null, { status: 403 })
-  const body = req.method === 'GET' ? null : await req.json()
+  if (!dashboardAccess(req))
+    return Response.json({ error: 'Dashboard access denied' }, { status: 403 })
   const db = scenarios()
   try {
+    const body = req.method === 'GET' ? null : await req.json()
     let result
     switch (req.method) {
       case 'GET': {

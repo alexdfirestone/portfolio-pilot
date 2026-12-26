@@ -1,3 +1,4 @@
+import { dashboardAccess } from '../../../../src/dashboard-access'
 // Forward only this dashboard's API surface. Credentials stay with Fastify.
 const routes: Record<string, RegExp> = {
   GET: /^(health|portfolio|summary|runs(\/[\da-f-]{36})?)$/,
@@ -7,15 +8,8 @@ const routes: Record<string, RegExp> = {
 async function proxy(request: Request) {
   const url = new URL(request.url)
   const path = url.pathname.slice('/api/'.length)
-  const host = request.headers.get('host')
-  const origin = request.headers.get('origin')
-  if (
-    !host ||
-    !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ||
-    (origin && origin !== 'http://' + host) ||
-    request.headers.get('x-pilot') !== '1'
-  )
-    return Response.json({ error: 'Local access only' }, { status: 403 })
+  if (!dashboardAccess(request))
+    return Response.json({ error: 'Dashboard access denied' }, { status: 403 })
   if (!routes[request.method].test(path)) return new Response(null, { status: 404 })
   const headers = new Headers()
   const key = request.headers.get('idempotency-key')

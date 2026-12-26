@@ -33,6 +33,14 @@ Use Node 24.5 or newer. Run `npm start` in one terminal and `npm run web` in ano
 
 To use Alpaca, stop the simulator API and run `npm run paper` with the paper credentials described below. Refresh the dashboard. The API uses the Node environment proxy when configured. Never put API keys in web files or NEXT_PUBLIC variables.
 
+## Private deployment
+
+Keep Fastify on loopback. Only forward the dashboard. An SSH tunnel to its loopback port works without changing the defaults. For an owner-only HTTPS preview, use a gateway that authenticates the owner, preserves the request Host and Origin, and blocks direct access to the application port. Set `PILOT_WEB_ORIGIN` on the web process to the **exact** HTTPS origin without a trailing slash. Host and Origin validation alone does not authenticate anyone.
+
+Build with `npm run check && npm run build`. For a preview on a private network behind that gateway, launch the dashboard with `node_modules/.bin/next start web -H 0.0.0.0 -p 3001`. Keep brokerage secrets on the API process only. Never expose the MCP server or the SQLite directory as public services.
+
+Before unattended paper operation, use a persistent private data directory, one API worker per account, a process supervisor, and encrypted backups made using SQLite's backup API. Test recovery by restoring into an isolated directory with no broker credentials. After an interruption, review existing activity and reconcile open orders before creating another investment. The web process can restart independently of the API.
+
 ## Simulate a portfolio
 
 Run `npm run web` and open [Simulate](http://127.0.0.1:3001/simulate). This page works independently of the broker API. Enter a deposit to see projected purchases. Expand a group to inspect each holding and select a row for its allocation or skip reason. Weights are percentages of the parent group. Target gap measures half the sum of absolute differences between each holding's portfolio weight and effective target, excluding cash.
