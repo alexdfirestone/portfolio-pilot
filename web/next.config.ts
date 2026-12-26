@@ -5,5 +5,6 @@ const config: NextConfig = {
   poweredByHeader: false,
   turbopack: { root: path.resolve(__dirname, '..') },
   outputFileTracingRoot: path.resolve(__dirname, '..'),
+  outputFileTracingExcludes: { '/*': ['../data/**/*', './data/**/*'] },
 }
 export default config

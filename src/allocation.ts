@@ -30,7 +30,7 @@ function split(budget: number, gaps: Decimal[]) {
 
 export function allocate(
   portfolio: Portfolio,
-  positions: Position[],
+  positions: Pick<Position, 'symbol' | 'marketValue'>[],
   deposit: number,
   cashAfter: number,
 ) {

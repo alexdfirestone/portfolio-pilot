@@ -33,6 +33,50 @@ Use Node 24.5 or newer. Run `npm start` in one terminal and `npm run web` in ano
 
 To use Alpaca, stop the simulator API and run `npm run paper` with the paper credentials described below. Refresh the dashboard. The API uses the Node environment proxy when configured. Never put API keys in web files or NEXT_PUBLIC variables.
 
+## Simulate a portfolio
+
+Run `npm run web` and open [Simulate](http://127.0.0.1:3001/simulate). This page works independently of the broker API. Enter a deposit to see projected purchases. Expand a group to inspect each holding and select a row for its allocation or skip reason. Weights are percentages of the parent group. Target gap measures half the sum of absolute differences between each holding's portfolio weight and effective target, excluding cash.
+
+* Select the scenario name to switch, duplicate, create or delete a scenario. Duplicate your starting snapshot before experimenting.
+* **Edit scenario** changes the name, groups, holdings, weights and balances. Add or remove assets, pause buys, or split weights equally. Finish each group and save at the top level. Each group needs 100% total weight. Each ticker has a single balance and can appear once in a scenario.
+* **Cash & buying rules** sets existing cash, reserve and order minimum. Only the new deposit can be invested. An order below the minimum stays in cash.
+* **Compare M1** compares the plan to manually entered M1 buys. Use identical starting market values, rules and deposit amounts. Blank buys count as zero. The difference is Pilot minus M1. Comparison inputs are temporary. There is no M1 account connection or claim of identical execution.
+
+The dashboard and MCP server share `data/scenarios.sqlite`. Set `PILOT_SCENARIOS_DIR` to the same absolute directory for both to change that location. Keep the directory private. On first use only, the server loads `m1.json` there if present, otherwise it creates a zero-balance example. A sample file with two holdings looks like this.
+
+```json
+[
+  {"name":"Core","weight":100,"holdings":[["VOO",75,"750.00"],["VXUS",25,"250.00"]]}
+]
+```
+
+## Connect an MCP client
+
+With dependencies installed, register a local stdio server from the repository root. For Codex CLI use
+
+```sh
+codex mcp add portfolio-pilot -- node "$PWD/scripts/mcp.ts"
+```
+
+For other clients, use `node` as the command and the absolute path to `scripts/mcp.ts` as its only argument. The server needs no API keys. An agent with access can read personal balances and change or delete saved scenarios. Connect only trusted clients.
+
+| Tools | Use |
+| --- | --- |
+| `list_scenarios`, `get_scenario`, `copy_scenario` | Find an ID, inspect the current revision and make a working copy. |
+| `create_scenario`, `replace_scenario`, `edit_slices`, `delete_scenario` | Manage scenarios and batch edits. Send the current revision on update or delete. Reload after conflicts. |
+| `simulate_deposit`, `compare_m1` | Pass an ID and an amount such as `"2500.00"`. For comparison also pass `buys` keyed by ticker with USD string values. |
+| `broker_status`, `broker_account`, `broker_portfolio`, `broker_summary`, `broker_preview` | Inspect the active backend and preview using its own holdings. |
+| `broker_history`, `broker_run`, `broker_reconcile` | Inspect runs or refresh an existing run without resubmitting. |
+
+Each scenario row has a path and percentage weight. A group might be `{"path":["Core"],"weight":100}`. A holding adds its balance, for example `{"path":["Core","VOO"],"weight":100,"value":"750.00"}`. Each `edit_slices` change uses a new `row` to add, an existing `path` to delete, or both to replace or move. Group changes include descendants. Only the final tree must balance.
+
+Broker tools use the local Fastify API on port 3000 or `PILOT_API_PORT`. Two independent MCP process settings expose additional tools. Leave both unset during simulation.
+
+* `PILOT_ENABLE_TARGET_EDITS=true` enables `broker_apply_targets` to replace active targets and rules from a reviewed scenario revision, without copying balances. It requires the expected broker mode and `approved: true`.
+* `PILOT_ENABLE_PAPER_ORDERS=true` enables `broker_submit_paper` for Alpaca paper only. It requires a broker preview quote, amount, idempotency key and `approved: true`. Reuse the same key on retries.
+
+An agent can supply the approval field itself. Use client-side confirmation for sensitive tools. Neither flag enables live trading.
+
 ## Test the persistent API
 
 Run `npm start` for the server or `npm run dev` for watch mode. The server listens on loopback, defaults to port 3000, and reads an optional local `.env`. It is for a single user on a trusted machine. It has no user authentication. Keep it private and run one process per database and brokerage account.

@@ -763,3 +763,39 @@ h1 {
     overflow-wrap: anywhere;
   }
 }
+header a {
+  text-decoration: none;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+}
+nav a {
+  position: relative;
+  color: var(--muted);
+  font-weight: 520;
+}
+nav a:hover,
+nav a[aria-current] {
+  color: var(--green);
+}
+nav a[aria-current]:after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--green);
+}
+@media (max-width: 670px) {
+  nav a {
+    height: 44px;
+    font-size: 13px;
+  }
+}
+@media (min-width: 671px) and (max-width: 850px) {
+  nav {
+    gap: 16px;
+    left: 54%;
+  }
+}

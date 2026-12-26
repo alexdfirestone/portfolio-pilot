@@ -1,0 +1,337 @@
+.sandbox,
+.scenarioName,
+.simRow > span,
+.simMetrics strong,
+.removeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sandbox {
+  font-size: 13px;
+  color: var(--green);
+  font-weight: 520;
+}
+.sim .heroContent {
+  padding-block: 32px;
+}
+.scenarioName {
+  font-size: 16px;
+  font-weight: 560;
+  color: var(--green);
+  max-width: 60%;
+  overflow-wrap: anywhere;
+  text-align: left;
+  justify-content: start;
+}
+.sim h1 {
+  font-size: clamp(30px, 4.4vw, 54px);
+}
+.sim .actions {
+  margin-top: 25px;
+}
+.simMetrics {
+  display: grid;
+  grid-template-columns: 1.08fr 1.14fr 1fr 0.85fr;
+  align-items: center;
+  gap: 4%;
+  padding: 32px 0;
+  margin-bottom: 32px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+.simMetrics strong,
+.simMetrics input {
+  margin-top: 7px;
+  letter-spacing: -0.04em;
+  font-size: clamp(18px, 2.05vw, 24px);
+  font-weight: 550;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.simMetrics strong svg {
+  color: var(--muted);
+  flex: none;
+}
+.simMetrics input {
+  border: 1px solid #cddbd6;
+  padding: 8px 16px;
+  border-radius: 14px;
+  color: var(--green);
+}
+.simMetrics input[aria-invalid='true'] {
+  border-color: #b8644c;
+}
+.simMetrics > *,
+.simRow > * {
+  min-width: 0;
+}
+.simRow {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 0.9fr 1.1fr 1.6fr 0.65fr;
+  gap: 10px;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
+  min-height: 53px;
+  text-align: right;
+}
+.simRow > span {
+  justify-content: end;
+  overflow-wrap: anywhere;
+}
+.simRow > span:first-child {
+  justify-content: start;
+  text-align: left;
+}
+.simGroup {
+  min-height: 68px;
+  font-size: 15px;
+}
+.simRow:hover:not(.simLabels),
+.selectScenario:hover {
+  background: #f7faf8;
+}
+.simLabels {
+  margin-top: 16px;
+  min-height: 42px;
+  font-size: 12px;
+  color: var(--muted);
+  align-items: center;
+}
+.sliceName i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  margin-inline: 3px;
+}
+.sliceName svg {
+  color: #77938b;
+}
+.newBuy {
+  color: var(--green);
+  font-weight: 580;
+}
+.subRows .sliceName {
+  padding-left: 22px;
+}
+.subRows .subRows .sliceName {
+  padding-left: 38px;
+}
+.explanation {
+  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 20px;
+  background: #f3f8f6;
+  color: #42635a;
+}
+.fine {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 15px;
+  max-width: 560px;
+}
+.sim details {
+  margin-top: 1px;
+}
+.scenarioDialog {
+  width: min(540px, 96%);
+}
+.selectScenario {
+  width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.editRow,
+.editLabels,
+.compareRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) 86px 34px 34px;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
+}
+.editLabels,
+.compareRow:first-of-type {
+  font-size: 12px;
+  color: var(--muted);
+}
+.editRow input,
+.editRow label,
+.compareRow input {
+  background: #f1f5f3;
+  border-radius: 7px;
+  height: 40px;
+  text-align: right;
+}
+.editRow > input:first-child {
+  text-align: left;
+  font-weight: 550;
+}
+.editRow button {
+  height: 40px;
+}
+.editRow .groupLink {
+  grid-column: span 2;
+  justify-content: start;
+  padding-left: 6px;
+  height: auto;
+  min-height: 40px;
+}
+.editRow label {
+  display: flex;
+  align-items: center;
+  padding-right: 6px;
+}
+.editRow input[type='number'] {
+  appearance: textfield;
+}
+.editRow input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.editRow [aria-pressed='true'] {
+  color: #b35a10;
+  background: #fff3df;
+  border-radius: 8px;
+}
+.removeRow {
+  grid-column: 1/-1;
+  justify-content: end;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.removeRow button {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.compareRow {
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.compareRow b:first-child {
+  text-align: left;
+}
+@media (max-width: 850px) {
+  .simRow {
+    font-size: 12px;
+    gap: 6px;
+  }
+  .simMetrics {
+    gap: 2%;
+  }
+}
+@media (max-width: 670px) {
+  .scenarioDialog {
+    width: 100%;
+  }
+  .sandbox {
+    font-size: 12px;
+  }
+  .sim .heroContent {
+    padding: 21px 16px;
+  }
+  .sim h1 {
+    font-size: clamp(28px, 7.9vw, 38px);
+  }
+  .scenarioName {
+    font-size: 14px;
+  }
+  .sim .actions {
+    gap: 6px;
+  }
+  .sim .actions button {
+    font-size: 12px;
+    gap: 6px;
+    padding: 0 11px;
+  }
+  .sim .actions svg {
+    width: 14px;
+  }
+  .simMetrics {
+    grid-template-columns: 1fr 1fr;
+    gap: 16px 20px;
+    margin-bottom: 22px;
+    padding: 22px 0;
+    font-size: 12px;
+  }
+  .simMetrics input,
+  .simMetrics strong {
+    font-size: 17px;
+    margin-top: 4px;
+    gap: 4px;
+  }
+  .simMetrics input {
+    padding: 8px 10px;
+  }
+  .simMetrics strong svg {
+    width: 13px;
+  }
+  .simRow {
+    grid-template-columns: minmax(0, 1fr) 28% 32%;
+    font-size: 13px;
+  }
+  .simRow .desktopCell {
+    display: none;
+  }
+  .simRow > span {
+    gap: 4px;
+  }
+  .simGroup {
+    min-height: 56px;
+  }
+  .simLabels {
+    font-size: 11px;
+    margin-top: 8px;
+  }
+  .subRows .sliceName {
+    padding-left: 9px;
+  }
+  .explanation {
+    padding: 10px;
+    font-size: 12px;
+    display: grid;
+  }
+  .fine {
+    font-size: 12px;
+  }
+  .editRow,
+  .editLabels {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.32fr) 64px 30px 30px;
+    gap: 4px;
+  }
+  .editRow input,
+  .compareRow input {
+    font-size: 16px;
+  }
+  .scenarioDialog .sheet {
+    padding-inline: 16px;
+  }
+  .compareRow {
+    font-size: 12px;
+  }
+}
+@media (max-width: 370px) {
+  .sim .actions button {
+    padding: 0 9px;
+  }
+  .sim .actions svg {
+    display: none;
+  }
+  .simRow {
+    font-size: 12px;
+  }
+  .simMetrics strong {
+    font-size: 15px;
+  }
+  .simMetrics {
+    column-gap: 10px;
+  }
+}

@@ -292,6 +292,7 @@ export default function Dashboard({ children }: { children: ReactNode }) {
     }
   }, [])
   useEffect(() => {
+    if (location.hash === '#activity') view(true)
     void refresh()
   }, [refresh])
   useEffect(() => {
@@ -320,15 +321,21 @@ export default function Dashboard({ children }: { children: ReactNode }) {
             Portfolio Pilot
           </button>
           <nav>
-            {['Overview', 'Activity'].map((name, i) => (
-              <button
-                key={name}
-                aria-current={activity === !!i ? 'page' : undefined}
-                onClick={() => view(!!i)}
-              >
-                {name}
-              </button>
-            ))}
+            {['Overview', 'Simulate', 'Activity'].map((name, i) =>
+              i === 1 ? (
+                <a key={name} href="/simulate">
+                  {name}
+                </a>
+              ) : (
+                <button
+                  key={name}
+                  aria-current={activity === !!i ? 'page' : undefined}
+                  onClick={() => view(!!i)}
+                >
+                  {name}
+                </button>
+              ),
+            )}
           </nav>
           <button className="account" onClick={() => open('settings')}>
             <i />
