@@ -1,0 +1,117 @@
+# Portfolio Pilot
+
+A personal, buy-only TypeScript API for investing a dollar budget across nested groups of US stocks and ETFs. Both supported modes use simulated money. There is no live trading endpoint, bank connection, sell path or background deposit monitor.
+
+## Try a $1,000 deposit
+
+Use Node.js 24 or newer. From the repository root run
+
+```sh
+npm ci
+npm run check
+npm run demo
+```
+
+The demo runs the Fastify deposit route against a new in-memory SQLite database. It ignores brokerage settings, requires no keys, prints the plan, events and fractional fills, and exits unsuccessfully if reconciliation fails. The example weights are test data.
+
+| Demo group | Security | Effective target | First buy |
+| --- | --- | ---: | ---: |
+| Core | VOO | 45% | $450 |
+| Core | VXUS | 15% | $150 |
+| Growth | QQQ | 20% | $200 |
+| Growth / Technology | MSFT | 12% | $120 |
+| Growth / Technology | NVDA | 8% | $80 |
+
+## Test the persistent API
+
+Run `npm start` for the server or `npm run dev` for watch mode. The server listens on loopback, defaults to port 3000, and reads an optional local `.env`. It is for a single user on a trusted machine. It has no user authentication. Keep it private and run one process per database and brokerage account.
+
+The examples below assume a fresh simulator database. In a second terminal check that health reports **simulator** before sending the deposit.
+
+```sh
+base=http://127.0.0.1:3000
+curl -fsS "$base/health"
+curl -fsS "$base/portfolio"
+curl -fsS "$base/preview" --json '{"amount":"1000.00"}'
+curl -fsS "$base/deposits" -H 'Idempotency-Key: milestone-001' --json '{"amount":"1000.00"}'
+curl -fsS "$base/runs"
+curl -fsS "$base/summary"
+```
+
+Use the same key when retrying the same deposit. Reusing it for another amount returns 409. Each new key represents a new budget. An active request can return 409 to a concurrent caller. Retry with the original key once the first request finishes.
+
+Now double the price of VOO and preview another $100.
+
+```sh
+curl -fsS "$base/prices/VOO" -X PUT --json '{"price":"1046.90"}'
+curl -fsS "$base/summary"
+curl -fsS "$base/preview" --json '{"amount":"100.00"}'
+```
+
+The original fills remain unchanged. The $450 unrealized gain makes Core overweight. The preview sends $50 to QQQ, $30 to MSFT and $20 to NVDA. To start a separate scenario, set `DATABASE_PATH` to a new file or use `DATABASE_PATH=:memory: npm start` for temporary storage.
+
+## Set your rules
+
+Replace the entire strategy with `PUT /portfolio`. Saving a strategy never trades. Each set of siblings must total 100%, with positive weights to two decimal places. A ticker can appear in different groups. In the simulator, add missing quotes first with `PUT /prices/:symbol`.
+
+```sh
+curl -fsS "$base/portfolio" -X PUT --json '{
+  "name": "My portfolio",
+  "reserve": "25.00",
+  "minimumOrder": "1.00",
+  "paused": [],
+  "children": [
+    {"name":"Core","weight":80,"children":[
+      {"symbol":"VTI","weight":75},
+      {"symbol":"VXUS","weight":25}
+    ]},
+    {"symbol":"BND","weight":20}
+  ]
+}'
+```
+
+* Supply dollar inputs as decimal strings. Planning uses integer cents and Decimal.js. The budget cannot exceed the new contribution or the cash above the account reserve.
+* The engine values only targeted positions. Other holdings appear in `excluded` and remain untouched. It assigns shared holdings to their groups in proportion to effective target weights.
+* Each group divides its budget among eligible children in proportion to their positive shortfalls against the post-investment target. Larger fractional remainders receive leftover cents first, with ties resolved in portfolio order. An overweight group gets no new cash even if a child is underweight.
+* The plan combines repeated tickers before applying the minimum order. Paused holdings still count toward current weights. Small or unallocatable amounts stay in cash. The next contribution does not sweep previously unused cash.
+* The plan's `breakdown` shows allocations before minimums. The `assets` list shows the final buys. `unallocated` includes `reserved`. Previewing never credits funds or submits orders. A deposit recalculates against the latest holdings and rules.
+
+## API reference
+
+| Method and route | Behavior |
+| --- | --- |
+| GET /health | Mode, funding mechanism, pending and review run IDs. Does not query Alpaca. |
+| GET /account | Broker cash, positions and account restrictions. |
+| GET /summary | Targeted holdings, cost basis, unrealized gains and drift in percentage points. Cash is separate. |
+| GET, PUT /portfolio | Read or replace the single active portfolio. |
+| GET /prices, PUT /prices/:symbol | Simulator quotes only. Modifications persist locally. |
+| POST /preview | Validate and calculate a plan for an amount. |
+| POST /deposits | Apply a budget and immediately submit paper buys. Requires Idempotency-Key. |
+| GET /runs?limit=20&offset=0 | History, newest first. |
+| GET /runs/:id | Frozen plan and rules, account snapshots, orders, fills, events and reconciliation. |
+| POST /runs/:id/reconcile | Recheck broker state with a JSON body of `{}`. Never resubmits orders. |
+
+## Alpaca paper setup
+
+1. Create a separate [Alpaca paper account](https://docs.alpaca.markets/docs/paper-trading) with available USD paper cash. Use only long US stocks and ETFs. Avoid other trading activity in that account during a run.
+2. Set `BROKER=alpaca-paper`, `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` using private environment settings or an ignored local `.env`. Use paper keys only. Restart the server.
+3. Check `GET /health`, then `GET /account` to verify authentication. Set your portfolio and use `POST /preview` before sending any budget. The example portfolio is the initial default for both modes.
+4. `POST /deposits` earmarks existing paper cash and submits [fractional day market buys](https://docs.alpaca.markets/docs/fractional-trading) to the fixed host `paper-api.alpaca.markets`. It cannot add cash to Alpaca. It checks cash instead of margin buying power, rejects existing open orders, and checks tradability and fractional eligibility before sending the batch. Orders outside regular hours may wait for the next session.
+
+The server keeps independent databases at `data/simulator.sqlite` and `data/alpaca-paper.sqlite` by default. Each binds to one account. Paper keys stay outside SQLite. Real ACH initiation and automatic funding are outside this milestone.
+
+## Reconciliation and recovery
+
+A 202 response means the run is pending. Poll the URL in the Location header. A 200 response can include a partial, rejected or held outcome, so inspect the run status.
+
+The service journals the deposit and planned orders together. It records a unique client ID before each submission. Every 15 seconds the worker looks up outstanding orders by that ID, including after restart. An interrupted batch skips orders that never reached the sending checkpoint. Unknown submissions remain pending until confirmed. If the broker never received a request, inspect its client ID with Alpaca before taking further action. There is no automatic retry of an ambiguous buy.
+
+A completed run has matching filled quantities and cash. Held means there were no qualifying buys. Partial and failed runs retain unspent cash. A mismatch sets the run to review and blocks further deposits. Inspect the discrepancies and use the reconcile route once positions and balances have updated. Runs are independent orders, so an individual rejection does not undo other fills.
+
+## Development
+
+* `src/allocation.ts` contains the pure group allocation calculation.
+* `src/adapters/` contains brokerage, funding and market data contracts plus the two implementations.
+* `src/service.ts`, `src/run.ts` and `src/store.ts` coordinate order submission, reconciliation and persistence.
+* `src/app.ts` defines the HTTP API. `src/server.ts` selects a paper mode and starts the worker.
+* `npm run build` emits JavaScript under `dist/`. `npm test` uses Node's test runner with isolated SQLite databases and mocked Alpaca responses. No test depends on credentials or market hours.
