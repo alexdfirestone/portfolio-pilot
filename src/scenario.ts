@@ -147,7 +147,7 @@ export function compare(plan: Projection, actual: Record<string, string>) {
   )
   return Array.from(new Set([...tickers.keys(), ...Object.keys(actual)]), (ticker) => {
     const pilot = tickers.get(ticker) ?? '0.00'
-    const m1 = actual[ticker] ?? '0.00'
-    return { ticker, pilot, m1, difference: usd(cents(pilot) - cents(m1)) }
+    const executed = actual[ticker] ?? '0.00'
+    return { ticker, pilot, executed, difference: usd(cents(pilot) - cents(executed)) }
   })
 }

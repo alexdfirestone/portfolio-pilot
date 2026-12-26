@@ -90,7 +90,7 @@ export default function ScenarioEditor({
         <b className={total === 100 ? '' : 'error'}>{total}%</b>
       </div>
       <div className="editLabels">
-        <span>Slice</span>
+        <span>Name</span>
         <span>Value ($)</span>
         <span>Target</span>
       </div>
@@ -200,10 +200,10 @@ export default function ScenarioEditor({
       </div>
       {!path.length && (
         <details>
-          <summary>Cash & buying rules</summary>
+          <summary>Buying rules</summary>
           {(['cash', 'reserve', 'minimumOrder'] as const).map((k, i) => (
             <label key={k} className="rule">
-              {['Cash on hand', 'Cash reserve', 'Order minimum'][i]} ($)
+              {['Cash', 'Reserve', 'Minimum order'][i]} ($)
               <input
                 inputMode="decimal"
                 value={rules[k]}
@@ -228,7 +228,7 @@ export default function ScenarioEditor({
         }
         onClick={submit}
       >
-        {path.length ? 'Done' : 'Save scenario'}
+        {path.length ? 'Done' : 'Save'}
       </button>
     </>
   )

@@ -64,7 +64,7 @@ test('web and MCP connections share revisions and never resurrect deleted snapsh
   const folder = mkdtempSync(join(tmpdir(), 'pilot-scenarios-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   writeFileSync(
-    join(folder, 'm1.json'),
+    join(folder, 'snapshot.json'),
     JSON.stringify([{ name: 'Group', weight: 100, holdings: [['XYZ', 100, '100.25']] }]),
   )
   const web = scenarios(folder),

@@ -27,7 +27,7 @@ function json(data: unknown, status = 200, cookie?: string) {
 }
 function broker() {
   const { APCA_API_KEY_ID: key, APCA_API_SECRET_KEY: secret } = process.env
-  if (!key || !secret) throw new Problem(503, 'Set Alpaca paper credentials in Vercel.')
+  if (!key || !secret) throw new Problem(503, 'Alpaca paper credentials missing')
   return alpacaPaper(key, secret)
 }
 function database() {
@@ -110,7 +110,7 @@ export async function hostedRequest(request: Request, adapters?: Adapters) {
     const allowed: Record<string, RegExp> = {
       GET: /^(health|portfolio|account|summary|runs(\/[a-f0-9-]{36})?)$/,
       PUT: /^portfolio$/,
-      POST: /^(preview|deposits|runs\/[a-f0-9-]{36}\/(reconcile|m1))$/,
+      POST: /^(preview|deposits|runs\/[a-f0-9-]{36}\/reconcile)$/,
     }
     if (!cron && !allowed[method]?.test(path)) throw new Problem(404, 'Unknown route')
     if (cron && !(await store.pending())) return json({ pending: false })

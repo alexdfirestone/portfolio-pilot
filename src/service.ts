@@ -164,13 +164,6 @@ export function createService(store: Store, { broker, market, funding }: Adapter
     deposit: (amount: number, key: string, quote?: string, snapshot?: Scenario) =>
       exclusive(() => deposit(amount, key, quote, snapshot)),
     reconcile: (id: string) => exclusive(async () => reconcileRun(await store.get(id))),
-    compare: (id: string, buys: Record<string, string>) =>
-      exclusive(async () => {
-        const run = await store.get(id)
-        run.m1 = buys
-        await store.save(run, 'Recorded M1 purchases')
-        return run
-      }),
     async poll() {
       if (busy) return
       if (!(await store.pending()) || busy) return

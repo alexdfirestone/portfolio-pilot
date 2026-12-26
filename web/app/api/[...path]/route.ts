@@ -4,7 +4,7 @@ export const maxDuration = 300
 // Forward only this dashboard's API surface. Credentials stay with Fastify.
 const routes: Record<string, RegExp> = {
   GET: /^(health|portfolio|summary|runs(\/[\da-f-]{36})?)$/,
-  POST: /^(preview|deposits|runs\/[\da-f-]{36}\/(reconcile|m1))$/,
+  POST: /^(preview|deposits|runs\/[\da-f-]{36}\/reconcile)$/,
   PUT: /^portfolio$/,
 }
 async function proxy(request: Request) {

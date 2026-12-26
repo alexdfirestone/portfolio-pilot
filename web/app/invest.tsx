@@ -16,8 +16,9 @@ export default function Invest({ data, done }: { data: Snapshot; done: (id: stri
         setOptions(choices)
         const previous = localStorage.getItem('pilot-transfer-source')
         const preferred = choices.find((c) => c.id === previous)
-        const m1 = choices.filter((c) => c.name === 'M1 snapshot')
-        select(preferred?.id ?? (paper && previous !== '' && m1.length === 1 ? m1[0].id : ''))
+        select(
+          preferred?.id ?? (paper && previous !== '' && choices.length === 1 ? choices[0].id : ''),
+        )
       })
       .catch((e) => fail(e.message))
   }, [paper])
@@ -62,11 +63,11 @@ export default function Invest({ data, done }: { data: Snapshot; done: (id: stri
         void submit()
       }}
     >
-      <h2>{review ? 'Review transfer' : 'Mock transfer'}</h2>
+      <h2>{review ? 'Review' : paper ? 'Paper transfer' : 'Simulated deposit'}</h2>
       {review ? (
         <>
           <div className="amount">{money(review.plan.deposit)}</div>
-          <p>Based on {snapshot?.name ?? data.portfolio.name}</p>
+          <p>{snapshot?.name ?? data.portfolio.name}</p>
           {review.plan.assets
             .filter((a) => Number(a.buy) > 0)
             .map((a) => (
@@ -77,40 +78,31 @@ export default function Invest({ data, done }: { data: Snapshot; done: (id: stri
             ))}
           {Number(review.plan.unallocated) > 0 && (
             <div className="line">
-              Keep in cash<b>{money(review.plan.unallocated)}</b>
+              Cash<b>{money(review.plan.unallocated)}</b>
             </div>
           )}
-          <p>{paper ? 'Alpaca paper · Day market orders' : 'Simulator · No real money'}</p>
+          <p>{paper ? 'Paper · Market · Day' : 'Simulation'}</p>
         </>
       ) : (
         <>
-          <p>
-            {paper
-              ? money(data.summary.cash) + ' in paper cash · No bank transfer'
-              : 'Simulated deposit'}
-          </p>
+          {paper && <p>{money(data.summary.cash)} available</p>}
           {options.length > 0 && (
             <label className="basis">
-              Allocate using
+              Source
               <select value={source} onChange={(e) => select(e.target.value)}>
                 <option value="">Account · {data.portfolio.name}</option>
                 {options.map((o) => (
                   <option key={o.id} value={o.id}>
-                    {o.name}
+                    Snapshot · {o.name}
                   </option>
                 ))}
               </select>
-              {source && (
-                <span>
-                  Update snapshot values before each transfer. Fills change the account only.
-                </span>
-              )}
             </label>
           )}
           <label className="amount field">
             $
             <input
-              aria-label="Investment amount"
+              aria-label="Transfer amount"
               required
               value={amount}
               inputMode="decimal"
@@ -162,13 +154,7 @@ export default function Invest({ data, done }: { data: Snapshot; done: (id: stri
             !!(paper && review && !Number(review.plan.planned))
           }
         >
-          {busy
-            ? 'Working…'
-            : !review
-              ? 'Review'
-              : paper
-                ? 'Confirm paper orders'
-                : 'Confirm simulation'}
+          {busy ? 'Working…' : !review ? 'Review' : paper ? 'Place paper orders' : 'Simulate'}
           <ArrowRight size={17} />
         </button>
       </div>

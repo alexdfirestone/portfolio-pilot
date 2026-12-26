@@ -18,7 +18,6 @@ export type Run = {
   status: 'pending' | 'completed' | 'partial' | 'failed' | 'held' | 'review'
   quote?: string
   snapshot?: Scenario
-  m1?: Record<string, string>
   portfolio: Portfolio
   plan: ReturnType<typeof allocate>
   before: Account

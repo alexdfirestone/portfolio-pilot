@@ -1,5 +1,4 @@
 'use client'
-import Match from './match'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDownLeft,
@@ -9,7 +8,6 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
-  History,
   Plus,
   RefreshCw,
   SlidersHorizontal,
@@ -133,10 +131,7 @@ function Allocation({
             >
               <span className="identity">
                 <i style={{ background: palette[i % palette.length] }} />
-                <span>
-                  <b>{a.symbol}</b>
-                  <small>{names[a.symbol]}</small>
-                </span>
+                <b>{a.symbol}</b>
               </span>
               <span>{percent(weights[i])}</span>
               <b>
@@ -165,20 +160,12 @@ function Activity({
   return (
     <section className="activity">
       <h2>Activity</h2>
-      {!entries.length && (
-        <div className="empty">
-          <History />
-          <p>No investments yet</p>
-          <button className="primary" onClick={() => open('invest')}>
-            Mock transfer
-          </button>
-        </div>
-      )}
+      {!entries.length && <div className="empty">No transfers</div>}
       {entries.map((e) => (
         <button className="line history" key={e.id} onClick={() => open({ id: e.id })}>
           <ArrowDownLeft />
           <span>
-            <b>Mock transfer</b>
+            <b>Transfer</b>
             <small>{date(e.createdAt)}</small>
           </span>
           <span>
@@ -221,7 +208,7 @@ function Receipt({ id, refresh }: { id: string; refresh: () => void }) {
   }, [run, load])
   return (
     <>
-      <h2>Mock transfer</h2>
+      <h2>Transfer</h2>
       {run && (
         <>
           <div className="amount">{money(run.plan.deposit)}</div>
@@ -229,13 +216,13 @@ function Receipt({ id, refresh }: { id: string; refresh: () => void }) {
             {run.status === 'completed' && <Check size={16} />}
             {run.status} · {date(run.createdAt)}
           </p>
-          <p>Based on {run.snapshot?.name ?? 'account holdings'}</p>
+          <p>{run.snapshot?.name ?? run.portfolio.name}</p>
           {run.orders.map((o) => (
             <div className="line" key={o.clientId}>
               <span>
                 {o.symbol}
                 <small>
-                  {o.fill?.quantity ?? '0'} shares · {o.status}
+                  {o.fill?.quantity ?? '0'} shares{o.status !== 'filled' && ' · ' + o.status}
                 </small>
               </span>
               <b>{money(o.amount)}</b>
@@ -247,10 +234,11 @@ function Receipt({ id, refresh }: { id: string; refresh: () => void }) {
                 <span>Invested</span>
                 <b>{money(run.reconciliation.spent)}</b>
               </div>
-              <div className="line">
-                <span>Remaining</span>
-                {money(run.reconciliation.remaining)}
-              </div>
+              {Number(run.reconciliation.remaining) > 0 && (
+                <div className="line">
+                  Cash<b>{money(run.reconciliation.remaining)}</b>
+                </div>
+              )}
               {run.reconciliation.problems.map((p) => (
                 <p key={p} className="error">
                   {p}
@@ -258,7 +246,6 @@ function Receipt({ id, refresh }: { id: string; refresh: () => void }) {
               ))}
             </>
           )}
-          <Match run={run} saved={set} />
           {['review', 'pending'].includes(run.status) && (
             <button className="primary wide" onClick={() => void load(true)}>
               Reconcile
@@ -299,13 +286,14 @@ export default function Dashboard({ children }: { children: ReactNode }) {
     void refresh()
   }, [refresh])
   useEffect(() => {
-    if (!health?.pending) return
+    if (!health?.pending && !data?.summary.openOrders) return
     const timer = setInterval(async () => {
-      await request('runs/' + health.pending + '/reconcile', {}).catch(() => {})
+      if (health?.pending)
+        await request('runs/' + health.pending + '/reconcile', {}).catch(() => {})
       await refresh()
     }, 30000)
     return () => clearInterval(timer)
-  }, [health, refresh])
+  }, [health?.pending, data?.summary.openOrders, refresh])
   useEffect(() => {
     const d = dialog.current!
     if (panel) {
@@ -344,7 +332,7 @@ export default function Dashboard({ children }: { children: ReactNode }) {
             )}
           </nav>
           <button className="account" onClick={() => open('settings')}>
-            <i />
+            {data && !error && <i />}
             {mode ? label(mode) : 'Account'}
             <ChevronDown size={15} />
           </button>
@@ -361,13 +349,13 @@ export default function Dashboard({ children }: { children: ReactNode }) {
         )}
         {summary?.openOrders && !pending && (
           <div className="notice">
-            Alpaca has open orders. New transfers will be available once they settle.{' '}
+            Open orders · Transfers paused
             <a href="/simulate">Simulate</a>
           </div>
         )}
         {pending && (
           <button className="notice" onClick={() => open({ id: pending })}>
-            {health?.review ? 'Review investment' : 'Investment pending'}
+            {health?.review ? 'Review transfer' : 'Transfer pending'}
             <ChevronRight size={17} />
           </button>
         )}
@@ -394,7 +382,7 @@ export default function Dashboard({ children }: { children: ReactNode }) {
                 </h1>
                 <div className="cash">
                   <Wallet size={16} />
-                  Available cash <b>{summary ? cash(summary.cash) : '—'}</b>
+                  Cash <b>{summary ? cash(summary.cash) : '—'}</b>
                 </div>
                 <div className="actions">
                   <button
@@ -403,7 +391,7 @@ export default function Dashboard({ children }: { children: ReactNode }) {
                     onClick={() => open('invest')}
                   >
                     <Plus size={18} />
-                    Mock transfer
+                    Transfer
                   </button>
                   <button
                     className="secondary"
@@ -417,7 +405,7 @@ export default function Dashboard({ children }: { children: ReactNode }) {
               </div>
             </section>
             {!!summary?.excluded.length && (
-              <p className="notice">Outside active targets · {summary.excluded.join(', ')}</p>
+              <p className="notice">Outside targets · {summary.excluded.join(', ')}</p>
             )}
             {summary && <Allocation summary={summary} hidden={hidden} open={open} />}
           </>
@@ -443,17 +431,11 @@ export default function Dashboard({ children }: { children: ReactNode }) {
                 <b>{mode ? label(mode) : 'Unavailable'}</b>
               </div>
               <div className="line">
-                Active targets<b>{data?.portfolio.name}</b>
+                Strategy<b>{data?.portfolio.name}</b>
               </div>
               <div className="line">
                 Live trading<b>Disabled</b>
               </div>
-              {mode === 'simulator' && (
-                <p>
-                  Simulated money and prices. To connect Alpaca paper, configure the server with
-                  your paper keys.
-                </p>
-              )}
               <button
                 className="secondary wide"
                 onClick={() => {
@@ -462,7 +444,7 @@ export default function Dashboard({ children }: { children: ReactNode }) {
                 }}
               >
                 <RefreshCw size={16} />
-                Refresh account
+                Refresh
               </button>
             </>
           )}

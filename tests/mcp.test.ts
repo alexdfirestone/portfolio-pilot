@@ -60,7 +60,7 @@ test('stdio agent can manage a scenario and compare buys without submitting orde
     preview.rows.map((r: { buy: string }) => r.buy),
     ['100.00', '60.00', '40.00'],
   )
-  const diff = await call('compare_m1', { ...input, buys: { ABC: '61', XYZ: '39' } })
+  const diff = await call('compare_buys', { ...input, buys: { ABC: '61', XYZ: '39' } })
   assert.equal(diff[0].difference, '-1.00')
   const updated = await call('edit_slices', {
     id,

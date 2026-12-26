@@ -328,7 +328,7 @@ h2 {
   text-align: left;
 }
 .asset {
-  min-height: 66px;
+  min-height: 58px;
   border-top: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
 }
@@ -345,9 +345,6 @@ h2 {
 }
 .identity {
   gap: 14px;
-  min-width: 0;
-}
-.identity > span {
   min-width: 0;
 }
 .identity i {
@@ -756,9 +753,6 @@ h1 {
   overflow-wrap: anywhere;
 }
 @media (max-width: 460px) {
-  .identity small {
-    max-width: 100%;
-  }
   .asset > b {
     overflow-wrap: anywhere;
   }
@@ -814,8 +808,7 @@ nav a[aria-current]:after {
   margin-bottom: 18px;
 }
 .access input,
-.basis select,
-.match input {
+.basis select {
   border: 1px solid var(--line);
   background: white;
   border-radius: 10px;
@@ -841,25 +834,15 @@ nav a[aria-current]:after {
   color: var(--ink);
   font-size: 16px;
 }
-.match {
-  margin: 20px 0;
+.notice {
+  background: #f5f7f6;
+  color: #516b62;
+  gap: 12px;
+  font-size: 13px;
+  padding: 12px 16px;
 }
-.match summary {
+.notice a {
   color: var(--green);
-  cursor: pointer;
-}
-.match .line {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1fr;
-  gap: 6px;
-  font-size: 12px;
-  text-align: right;
-}
-.match .line span:first-child {
-  text-align: left;
-}
-.match input {
-  padding: 7px 4px;
-  text-align: right;
-  font-size: 16px;
+  text-decoration: none;
+  font-weight: 550;
 }

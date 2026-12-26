@@ -69,7 +69,7 @@ export default function Access({ children }: { children: ReactNode }) {
               type="password"
               autoComplete="off"
               aria-label="Setup code"
-              placeholder="Private setup code"
+              placeholder="Setup code"
               value={code}
               onChange={(e) => change(e.target.value)}
             />

@@ -137,11 +137,10 @@ test(
     assert.equal(replay.id, run.id)
     assert.equal(replay.reconciliation.spent, '100.00')
     assert.equal(orders, 1)
-    await api('runs/' + run.id + '/m1', { buys: { XYZ: '99.99' } })
     const receipt = await (await api('runs/' + run.id)).json()
-    assert.equal(receipt.m1.XYZ, '99.99')
+    assert.equal(receipt.orders[0].fill.quantity, '0.5')
     assert.equal(receipt.snapshot.name, 'Mirror')
-    assert.equal(receipt.events.length, 6)
+    assert.equal(receipt.events.length, 5)
     assert.equal((await api('auth/logout', {})).status, 200)
     assert.equal((await api('health')).status, 401)
   },

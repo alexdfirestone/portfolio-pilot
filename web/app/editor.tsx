@@ -155,7 +155,7 @@ export default function Editor({ initial, done }: { initial: Portfolio; done: ()
         }
         onClick={() => (path.length ? go(path.slice(0, -1)) : void save())}
       >
-        {path.length ? 'Done' : saving ? 'Saving…' : 'Save targets'}
+        {path.length ? 'Done' : saving ? 'Saving…' : 'Save'}
       </button>
     </>
   )

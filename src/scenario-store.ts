@@ -17,7 +17,7 @@ export function scenarioFolder() {
   )
 }
 function seed(folder: string) {
-  const filename = resolve(folder, 'm1.json')
+  const filename = resolve(folder, 'snapshot.json')
   const rows: Row[] = []
   if (existsSync(filename)) {
     const groups = z
@@ -34,7 +34,7 @@ function seed(folder: string) {
       for (const [ticker, weight, value] of group.holdings)
         rows.push({ path: [group.name, ticker], weight, value })
     }
-    return scenarioSchema.parse({ name: 'M1 snapshot', rows })
+    return scenarioSchema.parse({ name: 'My portfolio', rows })
   }
   function add(items: typeof example.children, parent: string[]) {
     for (const s of items) {

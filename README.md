@@ -19,10 +19,10 @@ Connect a dedicated Neon PostgreSQL database to Production. The server needs the
 
 Generate each random value separately using `openssl rand -hex 32`. Redeploy after changing variables. The app stores hashed session identifiers for 12 hours. Secure the enrolled passkey with a trusted synced password manager. There is no self-service credential reset.
 
-1. Create your passkey, sign out, and verify sign-in. Open **Simulate → Import JSON** to add a snapshot in scenario format (name, rows and optional buying rules). Confirm totals against M1.
-2. Open **Mock transfer**. Choose account holdings for the active broker strategy or a saved scenario to size orders from the M1 balances. Refresh snapshot balances before each matching experiment. Snapshots stay unchanged when trades fill.
-3. Enter the same amount as your real M1 contribution. **Review** checks fractional eligibility and available paper cash. **Confirm paper orders** submits day market buys. No bank transfer occurs. Open orders in the same Alpaca account block new transfers.
-4. Under **Activity**, select a receipt and use **Compare M1** to save the actual M1 purchases. Differences compare proposed buys with M1. Filled values use broker quantities and average prices. Receipts preserve the starting portfolio, and each snapshot-based transfer also keeps the snapshot used for sizing.
+1. Create your passkey, sign out, and verify sign-in. Open **Simulate → Import** to add a snapshot in scenario format (name, rows and optional buying rules).
+2. Select **Transfer**, choose account holdings or a saved snapshot, and enter an amount. Update snapshot balances manually. A fill only changes account holdings.
+3. **Review** checks fractional eligibility and available cash. **Place paper orders** submits day market buys. Open orders in the same account block new transfers.
+4. **Activity** shows each transfer, fractional fills, and reconciliation status.
 
 Cron checks pending transfers every minute on weekdays from 13:00 through 21:59 UTC, covering regular US trading hours in both seasons. This schedule requires Vercel Pro. While the overview is open it also requests reconciliation every 30 seconds for pending runs. Reconciliation only looks up existing orders. If a function is interrupted, check Activity before retrying. Unsent orders are skipped, ambiguous submissions stay pending for investigation, and a mismatch blocks further transfers until reconciled. Other trades and cash activity in the same account can cause discrepancies.
 
@@ -56,7 +56,7 @@ Use Node 24.5 or newer. Run `npm start` in one terminal and `npm run web` in ano
 
 1. Check the badge. **Simulator** uses local fixtures. **Alpaca paper** submits to a real paper account.
 2. Choose **Edit targets** to navigate groups, add assets and set buying rules. Finish each group, then save the top level. Each group must total 100%.
-3. Choose **Mock transfer**, review the proposed dollar orders and confirm. The dashboard sends a fingerprint of the account, rules, budget and proposed buys. A changed plan requires another review.
+3. Choose **Transfer**, review the proposed dollar orders and confirm. The dashboard sends a fingerprint of the account, rules, budget and proposed buys. A changed plan requires another review.
 4. Use **Activity** to check fills and reconciliation. Pending runs refresh automatically. If a submission was interrupted, check Activity before creating a new investment.
 
 To use Alpaca, stop the simulator API and run `npm run paper` with the paper credentials described below. Refresh the dashboard. The API uses the Node environment proxy when configured. Never put API keys in web files or NEXT_PUBLIC variables.
@@ -74,11 +74,10 @@ Before unattended paper operation, use a persistent private data directory, one 
 Run `npm run web` and open [Simulate](http://127.0.0.1:3001/simulate). This page works independently of the broker API. Enter a deposit to see projected purchases. Expand a group to inspect each holding and select a row for its allocation or skip reason. Weights are percentages of the parent group. Target gap measures half the sum of absolute differences between each holding's portfolio weight and effective target, excluding cash.
 
 * Select the scenario name to switch, duplicate, create or delete a scenario. Duplicate your starting snapshot before experimenting.
-* **Edit scenario** changes the name, groups, holdings, weights and balances. Add or remove assets, pause buys, or split weights equally. Finish each group and save at the top level. Each group needs 100% total weight. Each ticker has a single balance and can appear once in a scenario.
-* **Cash & buying rules** sets existing cash, reserve and order minimum. Only the new deposit can be invested. An order below the minimum stays in cash.
-* **Compare M1** compares the plan to manually entered M1 buys. Use identical starting market values, rules and deposit amounts. Blank buys count as zero. The difference is Pilot minus M1. Comparison inputs are temporary. There is no M1 account connection or claim of identical execution.
+* **Edit** changes the name, groups, holdings, weights and balances. Add or remove assets, pause buys, or split weights equally. Finish each group and save at the top level. Each group needs 100% total weight. Each ticker has a single balance and can appear once in a scenario.
+* **Buying rules** sets existing cash, reserve and order minimum. Only the new deposit can be invested. An order below the minimum stays in cash.
 
-The dashboard and MCP server share `data/scenarios.sqlite`. Set `PILOT_SCENARIOS_DIR` to the same absolute directory for both to change that location. Keep the directory private. On first use only, the server loads `m1.json` there if present, otherwise it creates a zero-balance example. A sample file with two holdings looks like this.
+The dashboard and MCP server share `data/scenarios.sqlite`. Set `PILOT_SCENARIOS_DIR` to the same absolute directory for both to change that location. Keep the directory private. On first use only, the server loads `snapshot.json` there if present, otherwise it creates a zero-balance example. A sample file with two holdings looks like this.
 
 ```json
 [
@@ -100,7 +99,7 @@ For other clients, use `node` as the command and the absolute path to `scripts/m
 | --- | --- |
 | `list_scenarios`, `get_scenario`, `copy_scenario` | Find an ID, inspect the current revision and make a working copy. |
 | `create_scenario`, `replace_scenario`, `edit_slices`, `delete_scenario` | Manage scenarios and batch edits. Send the current revision on update or delete. Reload after conflicts. |
-| `simulate_deposit`, `compare_m1` | Pass an ID and an amount such as `"2500.00"`. For comparison also pass `buys` keyed by ticker with USD string values. |
+| `simulate_deposit`, `compare_buys` | Pass an ID and an amount such as `"2500.00"`. For comparison also pass `buys` keyed by ticker with USD string values. |
 | `broker_status`, `broker_account`, `broker_portfolio`, `broker_summary`, `broker_preview` | Inspect the active backend and preview using its own holdings. |
 | `broker_history`, `broker_run`, `broker_reconcile` | Inspect runs or refresh an existing run without resubmitting. |
 

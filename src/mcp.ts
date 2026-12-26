@@ -140,8 +140,8 @@ export function createPilotMcp({
     async ({ id, amount }) => simulate((await db.get(id)).scenario, amount),
   )
   tool(
-    'compare_m1',
-    'Compare projected buys to M1 buys in USD for the same snapshot and deposit. Omitted tickers mean zero.',
+    'compare_buys',
+    'Compare projected buys to actual buys in USD for the same snapshot and deposit. Omitted tickers mean zero.',
     { ...plan, buys: z.record(symbol, money) },
     'read',
     async ({ id, amount, buys }) => compare(simulate((await db.get(id)).scenario, amount), buys),

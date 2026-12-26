@@ -100,12 +100,6 @@ export function brokerApi(
     const { amount, snapshot } = transfer.parse(req.body)
     return service.preview(amount, snapshot)
   })
-  app.post('/runs/:id/m1', async (req) =>
-    service.compare(
-      idPath.parse(req.params).id,
-      z.strictObject({ buys: z.record(symbol, money) }).parse(req.body).buys,
-    ),
-  )
   app.post('/deposits', async (req, reply) => {
     const key = keySchema.parse(req.headers['idempotency-key'])
     const { amount, quote, snapshot } = transfer

@@ -10,11 +10,9 @@ import {
   SlidersHorizontal,
   Trash2,
   X,
-  Scale,
   FlaskConical,
 } from 'lucide-react'
 import {
-  compare,
   simulate,
   pathKey,
   under,
@@ -22,11 +20,11 @@ import {
   type Saved,
   type Projection,
 } from '../../../src/scenario'
-import { money as amountSchema, cents, usd } from '../../../src/portfolio'
+import { money as amountSchema } from '../../../src/portfolio'
 import { money, percent, palette } from '../api'
 import ScenarioEditor from './editor'
 
-type Panel = 'manage' | 'edit' | 'new' | 'copy' | 'delete' | 'compare'
+type Panel = 'manage' | 'edit' | 'new' | 'copy' | 'delete'
 type Option = { id: string; name: string; revision: number }
 async function api<T>(method = 'GET', body?: unknown, id?: string): Promise<T> {
   const response = await fetch('/api/scenarios' + (id ? '?id=' + encodeURIComponent(id) : ''), {
@@ -38,50 +36,6 @@ async function api<T>(method = 'GET', body?: unknown, id?: string): Promise<T> {
   if (response.status === 401) window.dispatchEvent(new Event('pilot-expired'))
   if (!response.ok) throw Error((await response.json()).error || 'Could not load scenario')
   return response.json()
-}
-
-function Comparison({ plan }: { plan: Projection }) {
-  const [amounts, set] = useState<Record<string, string>>({})
-  const valid = Object.values(amounts).every((v) => !v || amountSchema.safeParse(v).success)
-  const inputs = Object.fromEntries(
-    Object.entries(amounts).filter(([, a]) => a && amountSchema.safeParse(a).success),
-  )
-  const rows = compare(plan, inputs)
-  const entered = Object.keys(inputs).length > 0 && valid
-  const total = Object.values(inputs).reduce((sum, v) => sum + cents(v), 0)
-  return (
-    <>
-      <h2>Compare with M1</h2>
-      <p>Enter M1 buys for the same {money(plan.deposit)} deposit. Blank means $0.</p>
-      <div className="compareRow">
-        <b>Ticker</b>
-        <b>Pilot</b>
-        <b>M1 ($)</b>
-        <b>Pilot − M1</b>
-      </div>
-      {rows.map((r) => (
-        <div key={r.ticker} className="compareRow">
-          <b>{r.ticker}</b>
-          <span>{money(r.pilot)}</span>
-          <input
-            aria-label={r.ticker + ' M1 buy'}
-            placeholder="0"
-            inputMode="decimal"
-            value={amounts[r.ticker] ?? ''}
-            onChange={(e) => set({ ...amounts, [r.ticker]: e.target.value })}
-          />
-          <span>{entered ? money(r.difference) : '—'}</span>
-        </div>
-      ))}
-      {!valid && <p className="error">Use positive dollar amounts with up to two decimals.</p>}
-      {entered && (
-        <div className="line">
-          M1 total {money(usd(total))}
-          <b>{rows.filter((r) => cents(r.difference) !== 0).length} differences</b>
-        </div>
-      )}
-    </>
-  )
 }
 
 function Breakdown({ plan }: { plan: Projection }) {
@@ -130,9 +84,9 @@ function Breakdown({ plan }: { plan: Projection }) {
             {((!group && detail === key) || (group && active)) && (
               <div className="explanation">
                 <span>{r.reason}</span>
-                <span>
-                  Current {money(r.current)} · {percent(r.actualWeight)} →{' '}
-                  {percent(r.projectedWeight)} · Target {percent(r.weight)}
+                <span className="mobileWeights">
+                  {money(r.current)} · {percent(r.actualWeight)} → {percent(r.projectedWeight)} ·
+                  Target {percent(r.weight)}
                 </span>
               </div>
             )}
@@ -150,21 +104,20 @@ function Breakdown({ plan }: { plan: Projection }) {
             All
           </button>
           <button aria-pressed={!all} onClick={() => showAll(false)}>
-            Buys only
+            Buys
           </button>
         </div>
       </div>
       <div className="simRow simLabels">
-        <span>Slice</span>
+        <span>Name</span>
         <span className="desktopCell">Current</span>
         <span>Buy</span>
         <span>Projected</span>
-        <span className="desktopCell">Weight · before / after</span>
+        <span className="desktopCell">Weight</span>
         <span className="desktopCell">Target</span>
       </div>
       {level([])}
-      {!all && Number(plan.invested) === 0 && <p>No eligible purchases</p>}
-      <p className="fine">Weights are relative to each group. Select a slice for details.</p>
+      {!all && Number(plan.invested) === 0 && <p>No buys</p>}
     </section>
   )
 }
@@ -248,7 +201,7 @@ export default function Simulator({ children }: { children: ReactNode }) {
             <a href="/#activity">Activity</a>
           </nav>
           <span className="sandbox">
-            <FlaskConical size={15} /> No orders
+            <FlaskConical size={15} /> Preview
           </span>
         </div>
       </header>
@@ -286,36 +239,37 @@ export default function Simulator({ children }: { children: ReactNode }) {
                 </button>
                 <h1>{money(plan?.current ?? simulate(scenario, '0').current)}</h1>
                 <div className="cash">
-                  Invested · {scenario.rows.filter((r) => r.value !== undefined).length} holdings
+                  {scenario.rows.filter((r) => r.value !== undefined).length} holdings
                 </div>
                 <div className="actions">
                   <button className="primary" onClick={() => show('edit')}>
                     <SlidersHorizontal size={16} />
-                    Edit scenario
-                  </button>
-                  <button className="secondary" disabled={!plan} onClick={() => show('compare')}>
-                    <Scale size={16} />
-                    Compare M1
+                    Edit
                   </button>
                 </div>
               </div>
             </section>
             <section className="simMetrics">
               <label>
-                Deposit ($)
-                <input
-                  aria-label="Deposit"
-                  inputMode="decimal"
-                  value={amount}
-                  aria-invalid={!valid}
-                  onChange={(e) => change(e.target.value)}
-                />
+                Deposit
+                <span className="depositField">
+                  <span aria-hidden="true">$</span>
+                  <input
+                    aria-label="Deposit"
+                    inputMode="decimal"
+                    value={amount}
+                    aria-invalid={!valid}
+                    onChange={(e) => change(e.target.value)}
+                  />
+                </span>
               </label>
               <div>
-                Projected holdings<strong>{plan ? money(plan.projected) : '—'}</strong>
+                Projected<strong>{plan ? money(plan.projected) : '—'}</strong>
               </div>
               <div>
-                Target gap
+                <span title="Half the total absolute difference between holding weights and targets">
+                  Target gap
+                </span>
                 <strong>
                   {plan ? (
                     <>
@@ -329,26 +283,22 @@ export default function Simulator({ children }: { children: ReactNode }) {
                 </strong>
               </div>
               <div>
-                Invested · {buys ?? 0} buys<strong>{plan ? money(plan.invested) : '—'}</strong>
+                {buys ?? 0} {buys === 1 ? 'buy' : 'buys'}
+                <strong>{plan ? money(plan.invested) : '—'}</strong>
               </div>
             </section>
-            {!valid && <p className="error">Enter a USD amount with up to two decimal places.</p>}
+            {!valid && <p className="error">Invalid amount</p>}
             {plan && (
               <>
                 {Number(plan.remaining) > 0 && (
-                  <p className="notice">{money(plan.remaining)} of this deposit stays in cash.</p>
+                  <p className="notice">{money(plan.remaining)} uninvested</p>
                 )}
                 <Breakdown key={saved.id + saved.revision} plan={plan} />
-                <details className="fine">
-                  <summary>How is the gap calculated?</summary>Half the total absolute difference
-                  between each holding’s portfolio weight and its target. Zero means all targets
-                  match. Cash is excluded.
-                </details>
               </>
             )}
           </>
         ) : busy ? (
-          <p>Loading scenarios…</p>
+          <p>Loading…</p>
         ) : (
           <div className="actions">
             <button className="primary" onClick={() => show('new')}>
@@ -356,7 +306,7 @@ export default function Simulator({ children }: { children: ReactNode }) {
               New scenario
             </button>
             <button className="secondary" onClick={() => file.current?.click()}>
-              Import JSON
+              Import
             </button>
           </div>
         )}
@@ -392,7 +342,7 @@ export default function Simulator({ children }: { children: ReactNode }) {
                   <Plus size={16} />
                   New
                 </button>
-                <button onClick={() => file.current?.click()}>Import JSON</button>
+                <button onClick={() => file.current?.click()}>Import</button>
                 <button onClick={() => show('copy')}>
                   <Copy size={16} />
                   Duplicate
@@ -407,7 +357,7 @@ export default function Simulator({ children }: { children: ReactNode }) {
           {panel === 'delete' && saved && (
             <>
               <h2>Delete {saved.scenario.name}?</h2>
-              <p>Removes this scenario and all its holdings.</p>
+
               <button
                 className="primary wide"
                 disabled={busy}
@@ -418,11 +368,10 @@ export default function Simulator({ children }: { children: ReactNode }) {
                   })
                 }
               >
-                Delete scenario
+                Delete
               </button>
             </>
           )}
-          {panel === 'compare' && plan && <Comparison plan={plan} />}
           {(panel === 'new' || panel === 'copy' || panel === 'edit') && (
             <ScenarioEditor
               initial={
