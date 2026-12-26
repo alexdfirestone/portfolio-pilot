@@ -1,0 +1,154 @@
+import { Client } from 'pg'
+import { z } from 'zod'
+import { passkeys, matches } from './passkeys.ts'
+import { postgres } from './postgres.ts'
+import { Problem } from './portfolio.ts'
+import { alpacaPaper } from './adapters/alpaca.ts'
+import { brokerApi } from './app.ts'
+import { createService } from './service.ts'
+import { scenarioId, revision } from './scenario-store.ts'
+import type { Adapters } from './adapters/types.ts'
+
+export function hosted() {
+  return !!(process.env.VERCEL || process.env.PILOT_HOSTED === 'true')
+}
+
+function json(data: unknown, status = 200, cookie?: string) {
+  const headers = new Headers({ 'cache-control': 'private, no-store' })
+  if (cookie !== undefined)
+    headers.set(
+      'Set-Cookie',
+      '__Host-pilot=' +
+        cookie +
+        '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' +
+        (cookie ? 43200 : 0),
+    )
+  return Response.json(data, { status, headers })
+}
+function broker() {
+  const { APCA_API_KEY_ID: key, APCA_API_SECRET_KEY: secret } = process.env
+  if (!key || !secret) throw new Problem(503, 'Set Alpaca paper credentials in Vercel.')
+  return alpacaPaper(key, secret)
+}
+function database() {
+  const { DATABASE_URL_UNPOOLED, POSTGRES_URL_NON_POOLING, DATABASE_URL } = process.env
+  const connectionString = DATABASE_URL_UNPOOLED || POSTGRES_URL_NON_POOLING || DATABASE_URL
+  if (!connectionString || new URL(connectionString).hostname.includes('-pooler.'))
+    throw new Problem(503, 'Configure a direct PostgreSQL connection.')
+  return new Client({ connectionString, connectionTimeoutMillis: 10000, statement_timeout: 15000 })
+}
+
+export async function hostedRequest(request: Request, adapters?: Adapters) {
+  const { method, headers } = request
+  const url = new URL(request.url)
+  const path = url.pathname.slice('/api/'.length)
+  const bearer = headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1]
+  const cron = method === 'GET' && path === 'cron'
+  const agent = matches(bearer, process.env.PILOT_AGENT_TOKEN)
+  const origin = process.env.PILOT_WEB_ORIGIN
+  if (
+    !origin ||
+    !(
+      origin.startsWith('https://') ||
+      (!process.env.VERCEL && origin.startsWith('http://localhost:'))
+    )
+  )
+    return json({ error: 'Configure the production origin.' }, 503)
+  if (cron) {
+    if (!matches(bearer, process.env.CRON_SECRET)) return json({ error: 'Unauthorized' }, 401)
+  } else if (agent) {
+    if (
+      path.startsWith('auth/') ||
+      (path !== 'scenarios' && !(method === 'GET' || (method === 'POST' && path === 'preview')))
+    )
+      return json({ error: 'Agent access is limited to planning.' }, 403)
+  } else if (
+    headers.get('host') !== new URL(origin).host ||
+    headers.get('x-pilot') !== '1' ||
+    ((method !== 'GET' || headers.has('origin')) && headers.get('origin') !== origin)
+  ) {
+    return json({ error: 'Dashboard access denied' }, 403)
+  }
+  if (method !== 'GET' && headers.get('content-type')?.split(';')[0] !== 'application/json')
+    return json({ error: 'Expected JSON' }, 415)
+  let db: Client | undefined
+  try {
+    const text = method === 'GET' ? '' : await request.text()
+    if (text.length > 131072) throw new Problem(413, 'Payload too large')
+    const body = text ? JSON.parse(text) : {}
+    db = database()
+    db.on('error', () => console.error('PostgreSQL connection interrupted'))
+    await db.connect()
+    if (!cron && !agent) {
+      const auth = await passkeys(db, origin)
+      const session = headers.get('cookie')?.match(/(?:^|;\s*)__Host-pilot=([\w-]+)/)?.[1] ?? ''
+      if (path === 'auth/status' && method === 'GET')
+        return json({ registered: await auth.registered(), signedIn: await auth.signedIn(session) })
+      if (method === 'POST') {
+        if (path === 'auth/options')
+          return json(await auth.options(z.string().optional().parse(body.code)))
+        if (path === 'auth/verify') return json({ signedIn: true }, 200, await auth.verify(body))
+        if (path === 'auth/logout') {
+          await auth.logout(session)
+          return json({ signedIn: false }, 200, '')
+        }
+      }
+      if (!(await auth.signedIn(session))) throw new Problem(401, 'Sign in with your passkey.')
+    }
+    const { store, scenarios } = await postgres(db)
+    if (path === 'scenarios') {
+      const id = url.searchParams.get('id')
+      if (method === 'GET')
+        return json(id ? await scenarios.get(scenarioId.parse(id)) : await scenarios.list())
+      if (method === 'POST') return json(await scenarios.create(body))
+      if (method === 'PUT') return json(await scenarios.update(body))
+      if (method === 'DELETE')
+        return json(
+          await scenarios.delete(scenarioId.parse(body.id), revision.parse(body.revision)),
+        )
+    }
+    const allowed: Record<string, RegExp> = {
+      GET: /^(health|portfolio|account|summary|runs(\/[a-f0-9-]{36})?)$/,
+      PUT: /^portfolio$/,
+      POST: /^(preview|deposits|runs\/[a-f0-9-]{36}\/(reconcile|m1))$/,
+    }
+    if (!cron && !allowed[method]?.test(path)) throw new Problem(404, 'Unknown route')
+    const ports = adapters ?? broker()
+    if (cron) {
+      await createService(store, ports).poll()
+      return json({ pending: !!(await store.pending()) })
+    }
+    if (method === 'POST' && path === 'deposits') {
+      if (process.env.PILOT_PAPER_ORDERS !== 'true')
+        throw new Problem(403, 'Paper transfers are disabled.')
+      z.string()
+        .regex(/^[a-f0-9]{64}$/)
+        .parse(body.quote)
+    }
+    const api = brokerApi(ports, store)
+    try {
+      const key = headers.get('idempotency-key')
+      const res = await api.inject({
+        method: method as 'GET' | 'PUT' | 'POST',
+        url: '/' + path + url.search,
+        headers: {
+          host: 'localhost',
+          'content-type': 'application/json',
+          ...(key ? { 'idempotency-key': key } : {}),
+        },
+        payload: text || undefined,
+      })
+      return json(res.json(), res.statusCode)
+    } finally {
+      await api.close()
+    }
+  } catch (e) {
+    if (e instanceof Problem) return json({ error: e.message }, e.status)
+    if (e instanceof z.ZodError || e instanceof SyntaxError)
+      return json({ error: 'Invalid request' }, 400)
+    console.error('Hosted request failed', e instanceof Error ? e.name : 'Unknown')
+    return json({ error: 'Request failed. Check Activity before retrying.' }, 500)
+  } finally {
+    await db?.end().catch(() => {})
+  }
+}

@@ -1,4 +1,5 @@
 'use client'
+import Match from './match'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDownLeft,
@@ -169,7 +170,7 @@ function Activity({
           <History />
           <p>No investments yet</p>
           <button className="primary" onClick={() => open('invest')}>
-            Invest
+            Mock transfer
           </button>
         </div>
       )}
@@ -177,7 +178,7 @@ function Activity({
         <button className="line history" key={e.id} onClick={() => open({ id: e.id })}>
           <ArrowDownLeft />
           <span>
-            <b>Investment</b>
+            <b>Mock transfer</b>
             <small>{date(e.createdAt)}</small>
           </span>
           <span>
@@ -220,7 +221,7 @@ function Receipt({ id, refresh }: { id: string; refresh: () => void }) {
   }, [run, load])
   return (
     <>
-      <h2>Investment</h2>
+      <h2>Mock transfer</h2>
       {run && (
         <>
           <div className="amount">{money(run.plan.deposit)}</div>
@@ -228,6 +229,7 @@ function Receipt({ id, refresh }: { id: string; refresh: () => void }) {
             {run.status === 'completed' && <Check size={16} />}
             {run.status} · {date(run.createdAt)}
           </p>
+          <p>Based on {run.snapshot?.name ?? 'account holdings'}</p>
           {run.orders.map((o) => (
             <div className="line" key={o.clientId}>
               <span>
@@ -256,6 +258,7 @@ function Receipt({ id, refresh }: { id: string; refresh: () => void }) {
               ))}
             </>
           )}
+          <Match run={run} saved={set} />
           {['review', 'pending'].includes(run.status) && (
             <button className="primary wide" onClick={() => void load(true)}>
               Reconcile
@@ -297,7 +300,10 @@ export default function Dashboard({ children }: { children: ReactNode }) {
   }, [refresh])
   useEffect(() => {
     if (!health?.pending) return
-    const timer = setInterval(() => void refresh(), 15000)
+    const timer = setInterval(async () => {
+      await request('runs/' + health.pending + '/reconcile', {}).catch(() => {})
+      await refresh()
+    }, 30000)
     return () => clearInterval(timer)
   }, [health, refresh])
   useEffect(() => {
@@ -377,11 +383,7 @@ export default function Dashboard({ children }: { children: ReactNode }) {
                 </div>
                 <h1>
                   {summary
-                    ? cash(
-                        (Math.round(Number(summary.invested) * 100) +
-                          Math.round(Number(summary.cash) * 100)) /
-                          100,
-                      )
+                    ? cash(summary.accountValue ?? Number(summary.invested) + Number(summary.cash))
                     : '—'}
                 </h1>
                 <div className="cash">
@@ -395,7 +397,7 @@ export default function Dashboard({ children }: { children: ReactNode }) {
                     onClick={() => open('invest')}
                   >
                     <Plus size={18} />
-                    Invest
+                    Mock transfer
                   </button>
                   <button
                     className="secondary"
@@ -408,6 +410,9 @@ export default function Dashboard({ children }: { children: ReactNode }) {
                 </div>
               </div>
             </section>
+            {!!summary?.excluded.length && (
+              <p className="notice">Outside active targets · {summary.excluded.join(', ')}</p>
+            )}
             {summary && <Allocation summary={summary} hidden={hidden} open={open} />}
           </>
         )}

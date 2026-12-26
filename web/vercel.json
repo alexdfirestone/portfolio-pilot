@@ -1,0 +1,7 @@
+{
+  "framework": "nextjs",
+  "env": {"PILOT_HOSTED": "true"},
+  "installCommand": "cd .. && npm ci",
+  "buildCommand": "npm run build",
+  "crons": [{ "path": "/api/cron", "schedule": "* 13-21 * * 1-5" }]
+}

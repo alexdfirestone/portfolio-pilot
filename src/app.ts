@@ -6,8 +6,9 @@ import { z } from 'zod'
 import { simulator } from './adapters/simulator.ts'
 import type { Adapters } from './adapters/types.ts'
 import { Problem, contribution, portfolioSchema, money, symbol } from './portfolio.ts'
+import { scenarioSchema } from './scenario.ts'
 import { createService } from './service.ts'
-import { createStore } from './store.ts'
+import { createStore, type Store } from './store.ts'
 
 type Options = {
   database?: string
@@ -23,11 +24,23 @@ const page = z.object({
 const idPath = z.object({ id: z.uuid() })
 
 export function createApp({ database = ':memory:', adapters, pollMs = 0 }: Options = {}) {
-  const app = Fastify({ bodyLimit: 65536 })
   mkdirSync(dirname(database), { recursive: true })
   const db = new DatabaseSync(database)
   const ports = adapters ? { ...adapters, quotes: undefined } : simulator(db)
   const store = createStore(db, ports.mode)
+  const app = brokerApi(ports, store, pollMs)
+  app.addHook('onClose', async () => {
+    db.close()
+  })
+  return app
+}
+
+export function brokerApi(
+  ports: Adapters & { quotes?: ReturnType<typeof simulator>['quotes'] },
+  store: Store,
+  pollMs = 0,
+) {
+  const app = Fastify({ bodyLimit: 131072 })
   const service = createService(store, ports)
 
   app.addHook('onRequest', async (req) => {
@@ -67,8 +80,8 @@ export function createApp({ database = ':memory:', adapters, pollMs = 0 }: Optio
     mode: ports.mode,
     funding: ports.funding.kind,
     liveTrading: false,
-    pending: store.pending()?.id ?? null,
-    review: store.review()?.id ?? null,
+    pending: (await store.pending())?.id ?? null,
+    review: (await store.review())?.id ?? null,
   }))
   app.get('/portfolio', async () => store.portfolio())
   app.put('/portfolio', async (req) => service.configure(portfolioSchema.parse(req.body)))
@@ -85,13 +98,23 @@ export function createApp({ database = ':memory:', adapters, pollMs = 0 }: Optio
       return service.exclusive(async () => market.set(ticker, price))
     })
   }
-  app.post('/preview', async (req) => service.preview(contribution.parse(req.body).amount))
+  const transfer = contribution.extend({ snapshot: scenarioSchema.optional() })
+  app.post('/preview', async (req) => {
+    const { amount, snapshot } = transfer.parse(req.body)
+    return service.preview(amount, snapshot)
+  })
+  app.post('/runs/:id/m1', async (req) =>
+    service.compare(
+      idPath.parse(req.params).id,
+      z.strictObject({ buys: z.record(symbol, money) }).parse(req.body).buys,
+    ),
+  )
   app.post('/deposits', async (req, reply) => {
     const key = keySchema.parse(req.headers['idempotency-key'])
-    const { amount, quote } = contribution
+    const { amount, quote, snapshot } = transfer
       .extend({ quote: z.string().length(64).optional() })
       .parse(req.body)
-    const run = await service.deposit(amount, key, quote)
+    const run = await service.deposit(amount, key, quote, snapshot)
     reply.header('Location', '/runs/' + run.id)
     return reply.code(run.status === 'pending' ? 202 : 200).send(run)
   })
@@ -101,7 +124,7 @@ export function createApp({ database = ':memory:', adapters, pollMs = 0 }: Optio
   })
   app.get('/runs/:id', async (req) => {
     const { id } = idPath.parse(req.params)
-    return { ...store.get(id), events: store.events(id) }
+    return { ...(await store.get(id)), events: await store.events(id) }
   })
   app.post('/runs/:id/reconcile', async (req) => service.reconcile(idPath.parse(req.params).id))
 
@@ -119,7 +142,6 @@ export function createApp({ database = ':memory:', adapters, pollMs = 0 }: Optio
   app.addHook('onClose', async () => {
     clearInterval(timer)
     await polling
-    db.close()
   })
   return app
 }

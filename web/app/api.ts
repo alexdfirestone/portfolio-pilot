@@ -24,6 +24,7 @@ export async function request<T>(path: string, body?: unknown, key?: string): Pr
     body: JSON.stringify(body),
     cache: 'no-store',
   })
+  if (res.status === 401) window.dispatchEvent(new Event('pilot-expired'))
   const data = await res.json()
   if (!res.ok) throw Error(data.issues?.[0]?.message ?? data.error ?? 'Could not load portfolio')
   return data

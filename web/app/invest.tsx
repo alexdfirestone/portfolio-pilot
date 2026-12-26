@@ -1,10 +1,19 @@
-import { useRef, useState } from 'react'
+import type { Saved, Scenario } from '../../src/scenario'
+import { useRef, useState, useEffect } from 'react'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { money, request, type Snapshot, type Run } from './api'
 
 type Preview = Pick<Run, 'plan'> & { quote: string; funding: string }
 export default function Invest({ data, done }: { data: Snapshot; done: (id: string) => void }) {
   const [amount, setAmount] = useState('1000')
+  const [options, setOptions] = useState<{ id: string; name: string }[]>([])
+  const [source, select] = useState('')
+  const [snapshot, setSnapshot] = useState<Scenario>()
+  useEffect(() => {
+    request<typeof options>('scenarios')
+      .then(setOptions)
+      .catch((e) => fail(e.message))
+  }, [])
   const [review, setReview] = useState<Preview>()
   const [error, fail] = useState('')
   const [busy, setBusy] = useState(false)
@@ -15,13 +24,21 @@ export default function Invest({ data, done }: { data: Snapshot; done: (id: stri
     fail('')
     try {
       if (!review) {
-        const preview = await request<Preview>('preview', { amount })
+        const snapshot = source
+          ? (await request<Saved>('scenarios?id=' + source)).scenario
+          : undefined
+        const preview = await request<Preview>('preview', { amount, snapshot })
+        setSnapshot(snapshot)
         if ((preview.funding === 'existing-paper-cash') !== paper)
           throw Error('Account changed. Refresh the page first.')
         key.current = crypto.randomUUID()
         setReview(preview)
       } else {
-        const run = await request<Run>('deposits', { amount, quote: review.quote }, key.current)
+        const run = await request<Run>(
+          'deposits',
+          { amount, quote: review.quote, snapshot },
+          key.current,
+        )
         done(run.id)
       }
     } catch (e) {
@@ -37,10 +54,11 @@ export default function Invest({ data, done }: { data: Snapshot; done: (id: stri
         void submit()
       }}
     >
-      <h2>{review ? 'Review investment' : 'Invest'}</h2>
+      <h2>{review ? 'Review transfer' : 'Mock transfer'}</h2>
       {review ? (
         <>
           <div className="amount">{money(review.plan.deposit)}</div>
+          <p>Based on {snapshot?.name ?? 'account holdings'}</p>
           {review.plan.assets
             .filter((a) => Number(a.buy) > 0)
             .map((a) => (
@@ -58,7 +76,29 @@ export default function Invest({ data, done }: { data: Snapshot; done: (id: stri
         </>
       ) : (
         <>
-          <p>{paper ? money(data.summary.cash) + ' in paper cash' : 'Simulated deposit'}</p>
+          <p>
+            {paper
+              ? money(data.summary.cash) + ' in paper cash · No bank transfer'
+              : 'Simulated deposit'}
+          </p>
+          {options.length > 0 && (
+            <label className="basis">
+              Allocate using
+              <select value={source} onChange={(e) => select(e.target.value)}>
+                <option value="">Account holdings</option>
+                {options.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+              {source && (
+                <span>
+                  Update snapshot values before each transfer. Fills change the account only.
+                </span>
+              )}
+            </label>
+          )}
           <label className="amount field">
             $
             <input

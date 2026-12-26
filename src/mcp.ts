@@ -1,3 +1,4 @@
+import { remotePilot } from './remote.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { money, symbol } from './portfolio.ts'
@@ -22,7 +23,10 @@ export function createPilotMcp({
   editTargets = false,
 }: Options = {}) {
   const server = new McpServer({ name: 'portfolio-pilot', version: '1.0.0' })
-  const db = scenarios(folder)
+  const remote = process.env.PILOT_REMOTE_ORIGIN
+    ? remotePilot(process.env.PILOT_REMOTE_ORIGIN, process.env.PILOT_AGENT_TOKEN ?? '')
+    : undefined
+  const db = remote ?? scenarios(folder)
   const scenario = { id: scenarioId }
   const version = { ...scenario, revision }
   const amount = money.describe('USD decimal string, for example 2500.00')
@@ -80,7 +84,7 @@ export function createPilotMcp({
     'Duplicate a scenario under a new name.',
     { ...scenario, name: z.string() },
     'write',
-    ({ id, name }) => db.create({ ...db.get(id).scenario, name }),
+    async ({ id, name }) => db.create({ ...(await db.get(id)).scenario, name }),
   )
   tool(
     'replace_scenario',
@@ -106,8 +110,8 @@ export function createPilotMcp({
         .min(1),
     },
     'write',
-    ({ id, revision, changes }) => {
-      const { scenario } = db.get(id)
+    async ({ id, revision, changes }) => {
+      const { scenario } = await db.get(id)
       for (const { path, row } of changes) {
         if (!path) {
           if (!row) throw Error('Provide path or row')
@@ -133,17 +137,18 @@ export function createPilotMcp({
     'Preview group and holding buys, skips, before and after drift. No account changes.',
     plan,
     'read',
-    ({ id, amount }) => simulate(db.get(id).scenario, amount),
+    async ({ id, amount }) => simulate((await db.get(id)).scenario, amount),
   )
   tool(
     'compare_m1',
     'Compare projected buys to M1 buys in USD for the same snapshot and deposit. Omitted tickers mean zero.',
     { ...plan, buys: z.record(symbol, money) },
     'read',
-    ({ id, amount, buys }) => compare(simulate(db.get(id).scenario, amount), buys),
+    async ({ id, amount, buys }) => compare(simulate((await db.get(id)).scenario, amount), buys),
   )
 
   async function api(path: string, body?: object, key?: string) {
+    if (remote) return remote.call(path, body ? 'POST' : 'GET', body)
     const headers = new Headers()
     if (body) headers.set('content-type', 'application/json')
     if (key) headers.set('idempotency-key', key)
@@ -193,14 +198,15 @@ export function createPilotMcp({
     'read',
     ({ id }) => api('runs/' + id),
   )
-  tool(
-    'broker_reconcile',
-    'Refresh a run against existing orders. Never resubmits.',
-    run,
-    'write',
-    ({ id }) => api('runs/' + id + '/reconcile', {}),
-  )
-  if (editTargets)
+  if (!remote)
+    tool(
+      'broker_reconcile',
+      'Refresh a run against existing orders. Never resubmits.',
+      run,
+      'write',
+      ({ id }) => api('runs/' + id + '/reconcile', {}),
+    )
+  if (!remote && editTargets)
     tool(
       'broker_apply_targets',
       'Replace the active strategy with a reviewed scenario revision. Copies targets and buying rules only. Never changes balances or submits orders. Requires explicit approval.',
@@ -210,12 +216,12 @@ export function createPilotMcp({
         const health = await api('health')
         if (health.mode !== mode || health.liveTrading !== false) throw Error('Wrong broker mode')
         if (health.pending || health.review) throw Error('Reconcile the existing run first')
-        const stored = db.get(id)
+        const stored = await db.get(id)
         if (stored.revision !== revision) throw Error('Scenario changed. Review it again.')
         return api('portfolio', compile(stored.scenario).portfolio)
       },
     )
-  if (paperOrders)
+  if (!remote && paperOrders)
     tool(
       'broker_submit_paper',
       'Submit only after explicit user approval of this exact broker_preview. Existing Alpaca paper cash only. Retry with the same unique key.',

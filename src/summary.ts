@@ -30,6 +30,9 @@ export function summarize(portfolio: Portfolio, account: Account) {
     name: portfolio.name,
     cash: account.cash,
     invested: usd(invested),
+    accountValue: usd(
+      account.positions.reduce((total, p) => total + cents(p.marketValue), cents(account.cash)),
+    ),
     costBasis: usd(basis),
     unrealized: usd(invested - basis),
     holdings,

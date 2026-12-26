@@ -1,3 +1,4 @@
+import { hosted, hostedRequest } from '../../../../src/hosted'
 import { dashboardAccess } from '../../../../src/dashboard-access'
 import { z } from 'zod'
 import { scenarios, scenarioId, revision } from '../../../../src/scenario-store'
@@ -5,6 +6,7 @@ import { Problem } from '../../../../src/portfolio'
 
 export const dynamic = 'force-dynamic'
 async function route(req: Request) {
+  if (hosted()) return hostedRequest(req)
   if (!dashboardAccess(req))
     return Response.json({ error: 'Dashboard access denied' }, { status: 403 })
   const db = scenarios()

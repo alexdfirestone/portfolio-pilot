@@ -1,3 +1,4 @@
+import type { Scenario } from './scenario.ts'
 import { Decimal } from 'decimal.js'
 import type { Account, Buy, Fill } from './adapters/types.ts'
 import type { allocate } from './allocation.ts'
@@ -15,6 +16,9 @@ export type Run = {
   createdAt: string
   updatedAt: string
   status: 'pending' | 'completed' | 'partial' | 'failed' | 'held' | 'review'
+  quote?: string
+  snapshot?: Scenario
+  m1?: Record<string, string>
   portfolio: Portfolio
   plan: ReturnType<typeof allocate>
   before: Account

@@ -35,6 +35,7 @@ async function api<T>(method = 'GET', body?: unknown, id?: string): Promise<T> {
     cache: 'no-store',
     body: JSON.stringify(body),
   })
+  if (response.status === 401) window.dispatchEvent(new Event('pilot-expired'))
   if (!response.ok) throw Error((await response.json()).error || 'Could not load scenario')
   return response.json()
 }
@@ -175,6 +176,7 @@ export default function Simulator({ children }: { children: ReactNode }) {
   const [panel, open] = useState<Panel | null>(null)
   const [error, fail] = useState('')
   const [busy, wait] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const scenario = saved?.scenario
   const valid = amountSchema.safeParse(amount).success
@@ -251,6 +253,23 @@ export default function Simulator({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="wrap sim">
+        <input
+          type="file"
+          aria-label="Scenario JSON"
+          hidden
+          ref={file}
+          accept=".json,application/json"
+          onChange={(e) => {
+            const selected = e.target.files?.[0]
+            e.target.value = ''
+            if (!selected) return
+            void perform(async () => {
+              const value = JSON.parse(await selected.text())
+              const result = await api<Saved>('POST', value)
+              await load(result.id)
+            })
+          }}
+        />
         {error && !panel && (
           <p role="alert" className="error">
             {error}
@@ -331,10 +350,15 @@ export default function Simulator({ children }: { children: ReactNode }) {
         ) : busy ? (
           <p>Loading scenarios…</p>
         ) : (
-          <button className="primary" onClick={() => show('new')}>
-            <Plus size={16} />
-            New scenario
-          </button>
+          <div className="actions">
+            <button className="primary" onClick={() => show('new')}>
+              <Plus size={16} />
+              New scenario
+            </button>
+            <button className="secondary" onClick={() => file.current?.click()}>
+              Import JSON
+            </button>
+          </div>
         )}
       </main>
       <dialog
@@ -368,6 +392,7 @@ export default function Simulator({ children }: { children: ReactNode }) {
                   <Plus size={16} />
                   New
                 </button>
+                <button onClick={() => file.current?.click()}>Import JSON</button>
                 <button onClick={() => show('copy')}>
                   <Copy size={16} />
                   Duplicate

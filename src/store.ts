@@ -95,4 +95,9 @@ export function createStore(db: DatabaseSync, mode: string) {
       db.prepare('SELECT time,description FROM events WHERE runId=? ORDER BY rowid').all(id),
   }
 }
-export type Store = ReturnType<typeof createStore>
+type LocalStore = ReturnType<typeof createStore>
+export type Store = {
+  [K in keyof LocalStore]: (
+    ...args: Parameters<LocalStore[K]>
+  ) => ReturnType<LocalStore[K]> | Promise<ReturnType<LocalStore[K]>>
+} & { lock?: () => Promise<() => Promise<void>> }

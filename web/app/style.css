@@ -799,3 +799,67 @@ nav a[aria-current]:after {
     left: 54%;
   }
 }
+.access {
+  display: grid;
+  width: min(320px, 85%);
+  margin: 0 auto;
+  min-height: 90svh;
+  align-content: center;
+  gap: 16px;
+}
+.access .brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+.access input,
+.basis select,
+.match input {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 10px;
+  padding: 10px;
+  font: inherit;
+  color: inherit;
+  width: 100%;
+  min-width: 0;
+}
+.exit {
+  padding: 30px 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: right;
+}
+.basis {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  margin: 20px 0;
+}
+.basis select {
+  color: var(--ink);
+  font-size: 16px;
+}
+.match {
+  margin: 20px 0;
+}
+.match summary {
+  color: var(--green);
+  cursor: pointer;
+}
+.match .line {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  gap: 6px;
+  font-size: 12px;
+  text-align: right;
+}
+.match .line span:first-child {
+  text-align: left;
+}
+.match input {
+  padding: 7px 4px;
+  text-align: right;
+  font-size: 16px;
+}
