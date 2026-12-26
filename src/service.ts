@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { summarize } from './summary.ts'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { Declined, type Adapters, type Fill } from './adapters/types.ts'
 import { allocate } from './allocation.ts'
 import { cents, usd, Problem, type Portfolio } from './portfolio.ts'
@@ -37,7 +37,25 @@ export function createService(store: Store, { broker, market, funding }: Adapter
     const plan = allocate(portfolio, before.positions, amount, available)
     const buys = plan.assets.filter((a) => cents(a.buy) > 0)
     for (const buy of buys) await market.checkFractional(buy.symbol)
-    return { portfolio, before, cashAfterFunding: usd(available), plan }
+    const quote = createHash('sha256')
+      .update(
+        JSON.stringify([
+          funding.kind,
+          before.id,
+          portfolio,
+          amount,
+          buys.map((a) => [a.symbol, a.buy]),
+        ]),
+      )
+      .digest('hex')
+    return {
+      portfolio,
+      before,
+      cashAfterFunding: usd(available),
+      plan,
+      quote,
+      funding: funding.kind,
+    }
   }
 
   async function update(run: Run, order: Order, action: 'submit' | 'lookup') {
@@ -85,7 +103,7 @@ export function createService(store: Store, { broker, market, funding }: Adapter
     return run
   }
 
-  async function deposit(amount: number, key: string) {
+  async function deposit(amount: number, key: string, quote?: string) {
     const existing = store.byKey(key)
     if (existing) {
       if (existing.plan.deposit !== usd(amount))
@@ -93,6 +111,8 @@ export function createService(store: Store, { broker, market, funding }: Adapter
       return existing
     }
     const preview = await prepare(amount)
+    if (quote && quote !== preview.quote)
+      throw new Problem(409, 'Allocation changed. Go back and review again.')
     const now = new Date().toISOString()
     const run: Run = {
       ...preview,
@@ -126,7 +146,8 @@ export function createService(store: Store, { broker, market, funding }: Adapter
         return portfolio
       }),
     preview: (amount: number) => exclusive(() => prepare(amount)),
-    deposit: (amount: number, key: string) => exclusive(() => deposit(amount, key)),
+    deposit: (amount: number, key: string, quote?: string) =>
+      exclusive(() => deposit(amount, key, quote)),
     reconcile: (id: string) => exclusive(() => reconcileRun(store.get(id))),
     async poll() {
       if (busy) return

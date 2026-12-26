@@ -22,6 +22,17 @@ The demo runs the Fastify deposit route against a new in-memory SQLite database.
 | Growth / Technology | MSFT | 12% | $120 |
 | Growth / Technology | NVDA | 8% | $80 |
 
+## Open the Next.js dashboard
+
+Use Node 24.5 or newer. Run `npm start` in one terminal and `npm run web` in another. Open http://127.0.0.1:3001 in your local browser. The web server forwards only dashboard routes to the loopback API on port 3000. Set `PILOT_API_PORT` in the web process if you changed the server's `PORT`. For a production build, run `npm run build` and then `npm run web:start` in place of the web development command.
+
+1. Check the badge. **Simulator** uses local fixtures. **Alpaca paper** submits to a real paper account.
+2. Choose **Edit targets** to navigate groups, add assets and set buying rules. Finish each group, then save the top level. Each group must total 100%.
+3. Choose **Invest**, review the proposed dollar orders and confirm. The dashboard sends a fingerprint of the account, rules, budget and proposed buys. A changed plan requires another review.
+4. Use **Activity** to check fills and reconciliation. Pending runs refresh automatically. If a submission was interrupted, check Activity before creating a new investment.
+
+To use Alpaca, stop the simulator API and run `npm run paper` with the paper credentials described below. Refresh the dashboard. The API uses the Node environment proxy when configured. Never put API keys in web files or NEXT_PUBLIC variables.
+
 ## Test the persistent API
 
 Run `npm start` for the server or `npm run dev` for watch mode. The server listens on loopback, defaults to port 3000, and reads an optional local `.env`. It is for a single user on a trusted machine. It has no user authentication. Keep it private and run one process per database and brokerage account.
@@ -114,4 +125,4 @@ A completed run has matching filled quantities and cash. Held means there were n
 * `src/adapters/` contains brokerage, funding and market data contracts plus the two implementations.
 * `src/service.ts`, `src/run.ts` and `src/store.ts` coordinate order submission, reconciliation and persistence.
 * `src/app.ts` defines the HTTP API. `src/server.ts` selects a paper mode and starts the worker.
-* `npm run build` emits JavaScript under `dist/`. `npm test` uses Node's test runner with isolated SQLite databases and mocked Alpaca responses. No test depends on credentials or market hours.
+* `npm run build` emits the API under `dist/` and the Next.js build under `web/.next/`. `npm test` uses Node's test runner with isolated SQLite databases and mocked Alpaca responses. No test depends on credentials or market hours.

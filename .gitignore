@@ -6,3 +6,7 @@ dist/
 *.key
 data/
 *.sqlite*
+
+.next/
+web/next-env.d.ts
+*.tsbuildinfo

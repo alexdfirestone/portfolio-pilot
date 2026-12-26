@@ -88,7 +88,10 @@ export function createApp({ database = ':memory:', adapters, pollMs = 0 }: Optio
   app.post('/preview', async (req) => service.preview(contribution.parse(req.body).amount))
   app.post('/deposits', async (req, reply) => {
     const key = keySchema.parse(req.headers['idempotency-key'])
-    const run = await service.deposit(contribution.parse(req.body).amount, key)
+    const { amount, quote } = contribution
+      .extend({ quote: z.string().length(64).optional() })
+      .parse(req.body)
+    const run = await service.deposit(amount, key, quote)
     reply.header('Location', '/runs/' + run.id)
     return reply.code(run.status === 'pending' ? 202 : 200).send(run)
   })

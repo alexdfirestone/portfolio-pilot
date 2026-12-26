@@ -8,7 +8,9 @@ const env = z
     DATABASE_PATH: z.string().min(1).optional(),
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   })
-  .parse(process.env)
+  .parse(
+    process.argv.includes('--paper') ? { ...process.env, BROKER: 'alpaca-paper' } : process.env,
+  )
 
 function paper() {
   const { APCA_API_KEY_ID, APCA_API_SECRET_KEY } = process.env

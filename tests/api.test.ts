@@ -141,3 +141,22 @@ test('invalid portfolio updates leave the last portfolio intact', async (t) => {
   }
   assert.deepEqual((await app.inject('/portfolio')).json(), before)
 })
+
+test('review becomes stale after a change to the allocation and cannot trigger a deposit', async (t) => {
+  const app = fixture(t)
+  const preview = await app.inject({
+    method: 'POST',
+    url: '/preview',
+    payload: { amount: '1000.00' },
+  })
+  const { quote, portfolio } = preview.json()
+  assert.equal(quote.length, 64)
+  const confirmation = { ...deposit(), payload: { amount: '1000.00', quote } }
+  await app.inject({ method: 'PUT', url: '/portfolio', payload: { ...portfolio, paused: ['VOO'] } })
+  assert.equal((await app.inject(confirmation)).statusCode, 409)
+  assert.equal((await app.inject('/account')).json().cash, '0.00')
+  await app.inject({ method: 'PUT', url: '/portfolio', payload: portfolio })
+  assert.equal((await app.inject(confirmation)).json().status, 'completed')
+  assert.equal((await app.inject(confirmation)).json().status, 'completed')
+  assert.equal((await app.inject('/runs')).json().length, 1)
+})
