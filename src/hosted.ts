@@ -113,6 +113,7 @@ export async function hostedRequest(request: Request, adapters?: Adapters) {
       POST: /^(preview|deposits|runs\/[a-f0-9-]{36}\/(reconcile|m1))$/,
     }
     if (!cron && !allowed[method]?.test(path)) throw new Problem(404, 'Unknown route')
+    if (cron && !(await store.pending())) return json({ pending: false })
     const ports = adapters ?? broker()
     if (cron) {
       await createService(store, ports).poll()

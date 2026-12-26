@@ -7,19 +7,26 @@ type Preview = Pick<Run, 'plan'> & { quote: string; funding: string }
 export default function Invest({ data, done }: { data: Snapshot; done: (id: string) => void }) {
   const [amount, setAmount] = useState('1000')
   const [options, setOptions] = useState<{ id: string; name: string }[]>([])
-  const [source, select] = useState('')
+  const [source, select] = useState<string>()
+  const paper = data.health.mode === 'alpaca-paper'
   const [snapshot, setSnapshot] = useState<Scenario>()
   useEffect(() => {
     request<typeof options>('scenarios')
-      .then(setOptions)
+      .then((choices) => {
+        setOptions(choices)
+        const previous = localStorage.getItem('pilot-transfer-source')
+        const preferred = choices.find((c) => c.id === previous)
+        const m1 = choices.filter((c) => c.name === 'M1 snapshot')
+        select(preferred?.id ?? (paper && previous !== '' && m1.length === 1 ? m1[0].id : ''))
+      })
       .catch((e) => fail(e.message))
-  }, [])
+  }, [paper])
   const [review, setReview] = useState<Preview>()
   const [error, fail] = useState('')
   const [busy, setBusy] = useState(false)
   const key = useRef('')
-  const paper = data.health.mode === 'alpaca-paper'
   async function submit() {
+    if (source === undefined) return
     setBusy(true)
     fail('')
     try {
@@ -31,6 +38,7 @@ export default function Invest({ data, done }: { data: Snapshot; done: (id: stri
         setSnapshot(snapshot)
         if ((preview.funding === 'existing-paper-cash') !== paper)
           throw Error('Account changed. Refresh the page first.')
+        localStorage.setItem('pilot-transfer-source', source)
         key.current = crypto.randomUUID()
         setReview(preview)
       } else {
@@ -58,7 +66,7 @@ export default function Invest({ data, done }: { data: Snapshot; done: (id: stri
       {review ? (
         <>
           <div className="amount">{money(review.plan.deposit)}</div>
-          <p>Based on {snapshot?.name ?? 'account holdings'}</p>
+          <p>Based on {snapshot?.name ?? data.portfolio.name}</p>
           {review.plan.assets
             .filter((a) => Number(a.buy) > 0)
             .map((a) => (
@@ -85,7 +93,7 @@ export default function Invest({ data, done }: { data: Snapshot; done: (id: stri
             <label className="basis">
               Allocate using
               <select value={source} onChange={(e) => select(e.target.value)}>
-                <option value="">Account holdings</option>
+                <option value="">Account · {data.portfolio.name}</option>
                 {options.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.name}
@@ -147,7 +155,12 @@ export default function Invest({ data, done }: { data: Snapshot; done: (id: stri
         <button
           type="submit"
           className="primary"
-          disabled={busy || !Number(amount) || !!(paper && review && !Number(review.plan.planned))}
+          disabled={
+            source === undefined ||
+            busy ||
+            !Number(amount) ||
+            !!(paper && review && !Number(review.plan.planned))
+          }
         >
           {busy
             ? 'Working…'

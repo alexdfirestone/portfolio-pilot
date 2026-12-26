@@ -28,6 +28,7 @@ export function summarize(portfolio: Portfolio, account: Account) {
   const basis = holdings.reduce((total, h) => total + cents(h.costBasis), 0)
   return {
     name: portfolio.name,
+    openOrders: account.openOrders,
     cash: account.cash,
     invested: usd(invested),
     accountValue: usd(

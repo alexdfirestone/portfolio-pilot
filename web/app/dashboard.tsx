@@ -359,6 +359,12 @@ export default function Dashboard({ children }: { children: ReactNode }) {
             </button>
           </div>
         )}
+        {summary?.openOrders && !pending && (
+          <div className="notice">
+            Alpaca has open orders. New transfers will be available once they settle.{' '}
+            <a href="/simulate">Simulate</a>
+          </div>
+        )}
         {pending && (
           <button className="notice" onClick={() => open({ id: pending })}>
             {health?.review ? 'Review investment' : 'Investment pending'}
@@ -393,7 +399,7 @@ export default function Dashboard({ children }: { children: ReactNode }) {
                 <div className="actions">
                   <button
                     className="primary"
-                    disabled={!data || !!error || !!pending}
+                    disabled={!data || !!error || !!pending || summary?.openOrders}
                     onClick={() => open('invest')}
                   >
                     <Plus size={18} />
@@ -435,6 +441,9 @@ export default function Dashboard({ children }: { children: ReactNode }) {
               <div className="line">
                 <span>Broker</span>
                 <b>{mode ? label(mode) : 'Unavailable'}</b>
+              </div>
+              <div className="line">
+                Active targets<b>{data?.portfolio.name}</b>
               </div>
               <div className="line">
                 Live trading<b>Disabled</b>

@@ -2,6 +2,34 @@
 
 A personal, buy-only TypeScript API for investing a dollar budget across nested groups of US stocks and ETFs. Both supported modes use simulated money. There is no live trading endpoint, bank connection, sell path or background deposit monitor.
 
+## Paper trading on Vercel
+
+Deploy the Git repository as one Next.js project with **Root Directory** set to `web`, access to source files outside that directory enabled, Node.js 24, and production branch `main`. The Next.js functions run the TypeScript broker API in process. No separate server is required. The production configuration uses PostgreSQL, an owner passkey, and a bearer-protected reconciliation schedule. Local SQLite and saved scenarios stay on the local machine.
+
+Connect a dedicated Neon PostgreSQL database to Production. The server needs the **direct** TLS connection from `DATABASE_URL_UNPOOLED` or `POSTGRES_URL_NON_POOLING` for session advisory locks. Never point a preview deployment at the production database. Tables are initialized automatically. Keep all secrets server-side and out of source control.
+
+| Production variable | Purpose |
+| --- | --- |
+| `PILOT_WEB_ORIGIN` | Exact canonical HTTPS origin with no trailing slash. Register the passkey on this domain. |
+| `PILOT_SETUP_CODE` | Random first-use code. A single owner can enroll. Remove after successful registration and sign-in. |
+| `CRON_SECRET` | Independent random token sent by Vercel Cron. |
+| `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY` | Dedicated paper account credentials. The host is fixed to Alpaca paper. |
+| `PILOT_PAPER_ORDERS` | Only `true` allows new paper transfers. Preview and reconciliation work when disabled. |
+| `PILOT_AGENT_TOKEN` | Optional independent planning token. Grants access to snapshots, scenario editing, account data and previews. No order submission or strategy changes. |
+
+Generate each random value separately using `openssl rand -hex 32`. Redeploy after changing variables. The app stores hashed session identifiers for 12 hours. Secure the enrolled passkey with a trusted synced password manager. There is no self-service credential reset.
+
+1. Create your passkey, sign out, and verify sign-in. Open **Simulate → Import JSON** to add a snapshot in scenario format (name, rows and optional buying rules). Confirm totals against M1.
+2. Open **Mock transfer**. Choose account holdings for the active broker strategy or a saved scenario to size orders from the M1 balances. Refresh snapshot balances before each matching experiment. Snapshots stay unchanged when trades fill.
+3. Enter the same amount as your real M1 contribution. **Review** checks fractional eligibility and available paper cash. **Confirm paper orders** submits day market buys. No bank transfer occurs. Open orders in the same Alpaca account block new transfers.
+4. Under **Activity**, select a receipt and use **Compare M1** to save the actual M1 purchases. Differences compare proposed buys with M1. Filled values use broker quantities and average prices. Receipts preserve the starting portfolio, and each snapshot-based transfer also keeps the snapshot used for sizing.
+
+Cron checks pending transfers every minute on weekdays from 13:00 through 21:59 UTC, covering regular US trading hours in both seasons. This schedule requires Vercel Pro. While the overview is open it also requests reconciliation every 30 seconds for pending runs. Reconciliation only looks up existing orders. If a function is interrupted, check Activity before retrying. Unsent orders are skipped, ambiguous submissions stay pending for investigation, and a mismatch blocks further transfers until reconciled. Other trades and cash activity in the same account can cause discrepancies.
+
+To use the stdio MCP server with Vercel, set `PILOT_REMOTE_ORIGIN` to the production origin and `PILOT_AGENT_TOKEN` to the same planning token in the local MCP process. The hosted API enforces planning-only access even when local order flags are set.
+
+For integration tests use a separate disposable PostgreSQL database with `PILOT_TEST_DATABASE_URL` set and run `npm run check`. The tests use an isolated schema and simulated fills. They require no brokerage credentials.
+
 ## Try a $1,000 deposit
 
 Use Node.js 24 or newer. From the repository root run
@@ -28,12 +56,12 @@ Use Node 24.5 or newer. Run `npm start` in one terminal and `npm run web` in ano
 
 1. Check the badge. **Simulator** uses local fixtures. **Alpaca paper** submits to a real paper account.
 2. Choose **Edit targets** to navigate groups, add assets and set buying rules. Finish each group, then save the top level. Each group must total 100%.
-3. Choose **Invest**, review the proposed dollar orders and confirm. The dashboard sends a fingerprint of the account, rules, budget and proposed buys. A changed plan requires another review.
+3. Choose **Mock transfer**, review the proposed dollar orders and confirm. The dashboard sends a fingerprint of the account, rules, budget and proposed buys. A changed plan requires another review.
 4. Use **Activity** to check fills and reconciliation. Pending runs refresh automatically. If a submission was interrupted, check Activity before creating a new investment.
 
 To use Alpaca, stop the simulator API and run `npm run paper` with the paper credentials described below. Refresh the dashboard. The API uses the Node environment proxy when configured. Never put API keys in web files or NEXT_PUBLIC variables.
 
-## Private deployment
+## Local dashboard behind a private proxy
 
 Keep Fastify on loopback. Only forward the dashboard. An SSH tunnel to its loopback port works without changing the defaults. For an owner-only HTTPS preview, use a gateway that authenticates the owner, preserves the request Host and Origin, and blocks direct access to the application port. Set `PILOT_WEB_ORIGIN` on the web process to the **exact** HTTPS origin without a trailing slash. Host and Origin validation alone does not authenticate anyone.
 

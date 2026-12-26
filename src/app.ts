@@ -28,17 +28,14 @@ export function createApp({ database = ':memory:', adapters, pollMs = 0 }: Optio
   const db = new DatabaseSync(database)
   const ports = adapters ? { ...adapters, quotes: undefined } : simulator(db)
   const store = createStore(db, ports.mode)
-  const app = brokerApi(ports, store, pollMs)
-  app.addHook('onClose', async () => {
-    db.close()
-  })
-  return app
+  return brokerApi(ports, store, pollMs, () => db.close())
 }
 
 export function brokerApi(
   ports: Adapters & { quotes?: ReturnType<typeof simulator>['quotes'] },
   store: Store,
   pollMs = 0,
+  close?: () => void,
 ) {
   const app = Fastify({ bodyLimit: 131072 })
   const service = createService(store, ports)
@@ -142,6 +139,7 @@ export function brokerApi(
   app.addHook('onClose', async () => {
     clearInterval(timer)
     await polling
+    close?.()
   })
   return app
 }
