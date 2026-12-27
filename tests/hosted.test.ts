@@ -116,7 +116,17 @@ test(
       },
     }
     const api = (path: string, body?: object, access = 'owner') => call(path, body, access, paper)
+    const status = await (await api('health', undefined, token)).json()
+    assert.equal(status.mode, 'alpaca-paper')
+    assert.equal(status.liveTrading, false)
+    const summary = await (await api('summary')).json()
+    assert.equal(summary.openOrders, false)
+    assert.equal(summary.name, (await (await api('portfolio')).json()).name)
+    assert.deepEqual(await (await api('runs?limit=1')).json(), [])
+    assert.equal((await api('runs?limit=101')).status, 400)
+    assert.equal((await api('prices')).status, 404)
     const input = { amount: '100', snapshot }
+    assert.equal((await api('deposits', input)).status, 400)
     const { quote } = await (await api('preview', input)).json()
     assert.ok(quote)
     const transfer = { ...input, quote }
@@ -129,7 +139,11 @@ test(
     assert.equal((await api('deposits', transfer)).status, 403)
     process.env.PILOT_PAPER_ORDERS = 'true'
     assert.equal((await api('deposits', { ...transfer, quote: '0'.repeat(64) })).status, 409)
-    const run = await (await api('deposits', transfer)).json()
+    const response = await api('deposits', transfer)
+    assert.equal(response.status, 202)
+    const run = await response.json()
+    assert.equal((await api('runs/' + run.id + '/reconcile', {}, token)).status, 403)
+    assert.equal((await api('runs/' + run.id + '/reconcile')).status, 404)
     assert.equal(run.status, 'pending')
     assert.equal((await api('cron', undefined, secret)).status, 200)
     const replay = await (await api('deposits', transfer)).json()

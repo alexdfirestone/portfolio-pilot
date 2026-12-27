@@ -4,8 +4,7 @@ import { passkeys, matches } from './passkeys.ts'
 import { postgres } from './postgres.ts'
 import { Problem } from './portfolio.ts'
 import { alpacaPaper } from './adapters/alpaca.ts'
-import { brokerApi } from './app.ts'
-import { createService } from './service.ts'
+import { brokerActions } from './broker-actions.ts'
 import { scenarioId, revision } from './scenario-store.ts'
 import type { Adapters } from './adapters/types.ts'
 
@@ -107,46 +106,45 @@ export async function hostedRequest(request: Request, adapters?: Adapters) {
           await scenarios.delete(scenarioId.parse(body.id), revision.parse(body.revision)),
         )
     }
-    const allowed: Record<string, RegExp> = {
-      GET: /^(health|portfolio|account|summary|runs(\/[a-f0-9-]{36})?)$/,
-      PUT: /^portfolio$/,
-      POST: /^(preview|deposits|runs\/[a-f0-9-]{36}\/reconcile)$/,
-    }
-    if (!cron && !allowed[method]?.test(path)) throw new Problem(404, 'Unknown route')
     if (cron && !(await store.pending())) return json({ pending: false })
-    const ports = adapters ?? broker()
+    const actions = brokerActions(adapters ?? broker(), store)
     if (cron) {
-      await createService(store, ports).poll()
+      await actions.poll()
       return json({ pending: !!(await store.pending()) })
     }
-    if (method === 'POST' && path === 'deposits') {
-      if (process.env.PILOT_PAPER_ORDERS !== 'true')
-        throw new Problem(403, 'Paper transfers are disabled.')
-      z.string()
-        .regex(/^[a-f0-9]{64}$/)
-        .parse(body.quote)
+    switch (method + ' ' + path) {
+      case 'GET health':
+        return json(await actions.health())
+      case 'GET portfolio':
+        return json(await actions.portfolio())
+      case 'PUT portfolio':
+        return json(await actions.configure(body))
+      case 'GET account':
+        return json(await actions.account())
+      case 'GET summary':
+        return json(await actions.summary())
+      case 'GET runs':
+        return json(await actions.history(Object.fromEntries(url.searchParams)))
+      case 'POST preview':
+        return json(await actions.preview(body))
+      case 'POST deposits': {
+        if (process.env.PILOT_PAPER_ORDERS !== 'true')
+          throw new Problem(403, 'Paper transfers are disabled.')
+        z.string()
+          .regex(/^[a-f0-9]{64}$/)
+          .parse(body?.quote)
+        const run = await actions.deposit(body, headers.get('idempotency-key'))
+        return json(run, run.status === 'pending' ? 202 : 200)
+      }
     }
-    const api = brokerApi(ports, store)
-    try {
-      const key = headers.get('idempotency-key')
-      const res = await api.inject({
-        method: method as 'GET' | 'PUT' | 'POST',
-        url: '/' + path + url.search,
-        headers: {
-          host: 'localhost',
-          'content-type': 'application/json',
-          ...(key ? { 'idempotency-key': key } : {}),
-        },
-        payload: text || undefined,
-      })
-      return json(res.json(), res.statusCode)
-    } finally {
-      await api.close()
-    }
+    const run = path.match(/^runs\/([a-f0-9-]{36})(\/reconcile)?$/)
+    if (run && method === 'GET' && !run[2]) return json(await actions.receipt(run[1]))
+    if (run && method === 'POST' && run[2]) return json(await actions.reconcile(run[1]))
+    throw new Problem(404, 'Unknown route')
   } catch (e) {
     if (e instanceof Problem) return json({ error: e.message }, e.status)
-    if (e instanceof z.ZodError || e instanceof SyntaxError)
-      return json({ error: 'Invalid request' }, 400)
+    if (e instanceof z.ZodError) return json({ error: 'Invalid request', issues: e.issues }, 400)
+    if (e instanceof SyntaxError) return json({ error: 'Invalid request' }, 400)
     console.error('Hosted request failed', e instanceof Error ? e.name : 'Unknown')
     return json({ error: 'Request failed. Check Activity before retrying.' }, 500)
   } finally {

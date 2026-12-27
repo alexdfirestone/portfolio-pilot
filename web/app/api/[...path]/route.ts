@@ -1,7 +1,7 @@
 import { hosted, hostedRequest } from '../../../../src/hosted'
 import { dashboardAccess } from '../../../../src/dashboard-access'
 export const maxDuration = 300
-// Forward only this dashboard's API surface. Credentials stay with Fastify.
+// Forward only this dashboard's API surface. Credentials stay on the server.
 const routes: Record<string, RegExp> = {
   GET: /^(health|portfolio|summary|runs(\/[\da-f-]{36})?)$/,
   POST: /^(preview|deposits|runs\/[\da-f-]{36}\/reconcile)$/,

@@ -5,9 +5,8 @@ import Fastify from 'fastify'
 import { z } from 'zod'
 import { simulator } from './adapters/simulator.ts'
 import type { Adapters } from './adapters/types.ts'
-import { Problem, contribution, portfolioSchema, money, symbol } from './portfolio.ts'
-import { scenarioSchema } from './scenario.ts'
-import { createService } from './service.ts'
+import { Problem, money, symbol } from './portfolio.ts'
+import { brokerActions } from './broker-actions.ts'
 import { createStore, type Store } from './store.ts'
 
 type Options = {
@@ -15,13 +14,6 @@ type Options = {
   adapters?: Adapters
   pollMs?: number
 }
-
-const keySchema = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/, 'Supply an Idempotency-Key header')
-const page = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-  offset: z.coerce.number().int().nonnegative().default(0),
-})
-const idPath = z.object({ id: z.uuid() })
 
 export function createApp({ database = ':memory:', adapters, pollMs = 0 }: Options = {}) {
   mkdirSync(dirname(database), { recursive: true })
@@ -38,7 +30,7 @@ export function brokerApi(
   close?: () => void,
 ) {
   const app = Fastify({ bodyLimit: 131072 })
-  const service = createService(store, ports)
+  const actions = brokerActions(ports, store)
 
   app.addHook('onRequest', async (req) => {
     if (
@@ -73,17 +65,11 @@ export function brokerApi(
       .send({ error: 'Request failed. Check run history before retrying with the same key.' })
   })
 
-  app.get('/health', async () => ({
-    mode: ports.mode,
-    funding: ports.funding.kind,
-    liveTrading: false,
-    pending: (await store.pending())?.id ?? null,
-    review: (await store.review())?.id ?? null,
-  }))
-  app.get('/portfolio', async () => store.portfolio())
-  app.put('/portfolio', async (req) => service.configure(portfolioSchema.parse(req.body)))
-  app.get('/account', async () => service.account())
-  app.get('/summary', async () => service.summary())
+  app.get('/health', () => actions.health())
+  app.get('/portfolio', async () => actions.portfolio())
+  app.put('/portfolio', async (req) => actions.configure(req.body))
+  app.get('/account', () => actions.account())
+  app.get('/summary', () => actions.summary())
   if (ports.quotes) {
     const market = ports.quotes
     app.get('/prices', async () => market.prices)
@@ -92,37 +78,25 @@ export function brokerApi(
       const { price } = z
         .strictObject({ price: money.refine((v) => Number(v) > 0 && Number(v) <= 1000000) })
         .parse(req.body)
-      return service.exclusive(async () => market.set(ticker, price))
+      return actions.exclusive(async () => market.set(ticker, price))
     })
   }
-  const transfer = contribution.extend({ snapshot: scenarioSchema.optional() })
-  app.post('/preview', async (req) => {
-    const { amount, snapshot } = transfer.parse(req.body)
-    return service.preview(amount, snapshot)
-  })
+  app.post('/preview', async (req) => actions.preview(req.body))
   app.post('/deposits', async (req, reply) => {
-    const key = keySchema.parse(req.headers['idempotency-key'])
-    const { amount, quote, snapshot } = transfer
-      .extend({ quote: z.string().length(64).optional() })
-      .parse(req.body)
-    const run = await service.deposit(amount, key, quote, snapshot)
+    const run = await actions.deposit(req.body, req.headers['idempotency-key'])
     reply.header('Location', '/runs/' + run.id)
     return reply.code(run.status === 'pending' ? 202 : 200).send(run)
   })
-  app.get('/runs', async (req) => {
-    const { limit, offset } = page.parse(req.query)
-    return store.history(limit, offset)
-  })
-  app.get('/runs/:id', async (req) => {
-    const { id } = idPath.parse(req.params)
-    return { ...(await store.get(id)), events: await store.events(id) }
-  })
-  app.post('/runs/:id/reconcile', async (req) => service.reconcile(idPath.parse(req.params).id))
+  app.get('/runs', async (req) => actions.history(req.query))
+  app.get<{ Params: { id: string } }>('/runs/:id', async (req) => actions.receipt(req.params.id))
+  app.post<{ Params: { id: string } }>('/runs/:id/reconcile', async (req) =>
+    actions.reconcile(req.params.id),
+  )
 
   let polling: Promise<void> | undefined
   const timer = pollMs
     ? setInterval(() => {
-        polling ??= service
+        polling ??= actions
           .poll()
           .catch(() => console.error('Paper reconciliation delayed. Will retry.'))
           .finally(() => {
