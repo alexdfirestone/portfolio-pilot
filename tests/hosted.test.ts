@@ -44,6 +44,8 @@ test('cron and planning credentials grant no paper submission rights', async () 
   assert.equal((await call('cron', undefined, token)).status, 401)
   assert.equal((await call('deposits', { amount: '100' }, token)).status, 403)
   assert.equal((await call('auth/options', {}, token)).status, 403)
+  assert.equal((await call('household', undefined, token)).status, 403)
+  assert.equal((await call('household/cron', undefined, '')).status, 401)
 })
 
 const connectionString = process.env.PILOT_TEST_DATABASE_URL
@@ -77,6 +79,19 @@ test(
     await db.query('INSERT INTO pilot_sessions(hash) VALUES ($1)', [
       createHash('sha256').update(session).digest(),
     ])
+    await db.query("INSERT INTO pilot_owner(id,public_key,counter) VALUES ('test',$1,0)", [
+      Buffer.from('key'),
+    ])
+    const invitation = await (await call('household/invite', {})).json()
+    assert.equal((await (await call('auth/options', invitation, '')).json()).register, true)
+    await call('household/invite', {})
+    assert.equal((await call('auth/options', invitation, '')).status, 403)
+    await db.query('UPDATE pilot_sessions SET partner=true')
+    assert.equal((await (await call('household')).json()).member, 'partner')
+    assert.equal((await call('scenarios')).status, 403)
+    assert.equal((await call('deposits', {})).status, 403)
+    assert.equal((await call('summary')).status, 403)
+    await db.query('UPDATE pilot_sessions SET partner=false')
     const snapshot = {
       name: 'Mirror',
       rows: [

@@ -1,3 +1,5 @@
+import { settings } from './household/plaid.ts'
+import { household } from './household/store.ts'
 import { Client } from 'pg'
 import { z } from 'zod'
 import { passkeys, matches } from './passkeys.ts'
@@ -42,7 +44,7 @@ export async function hostedRequest(request: Request, adapters?: Adapters) {
   const url = new URL(request.url)
   const path = url.pathname.slice('/api/'.length)
   const bearer = headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1]
-  const cron = method === 'GET' && path === 'cron'
+  const cron = method === 'GET' && (path === 'cron' || path === 'household/cron')
   const agent = matches(bearer, process.env.PILOT_AGENT_TOKEN)
   const origin = process.env.PILOT_WEB_ORIGIN
   if (
@@ -58,6 +60,7 @@ export async function hostedRequest(request: Request, adapters?: Adapters) {
   } else if (agent) {
     if (
       path.startsWith('auth/') ||
+      path.startsWith('household') ||
       (path !== 'scenarios' && !(method === 'GET' || (method === 'POST' && path === 'preview')))
     )
       return json({ error: 'Agent access is limited to planning.' }, 403)
@@ -81,8 +84,9 @@ export async function hostedRequest(request: Request, adapters?: Adapters) {
     if (!cron && !agent) {
       const auth = await passkeys(db, origin)
       const session = headers.get('cookie')?.match(/(?:^|;\s*)__Host-pilot=([\w-]+)/)?.[1] ?? ''
+      const role = await auth.role(session)
       if (path === 'auth/status' && method === 'GET')
-        return json({ registered: await auth.registered(), signedIn: await auth.signedIn(session) })
+        return json({ registered: await auth.registered(), signedIn: !!role, role })
       if (method === 'POST') {
         if (path === 'auth/options')
           return json(await auth.options(z.string().optional().parse(body.code)))
@@ -92,7 +96,29 @@ export async function hostedRequest(request: Request, adapters?: Adapters) {
           return json({ signedIn: false }, 200, '')
         }
       }
-      if (!(await auth.signedIn(session))) throw new Problem(401, 'Sign in with your passkey.')
+      if (!role) throw new Problem(401, 'Sign in with your passkey.')
+      if (path === 'household' && method === 'GET') {
+        const config = settings(origin)
+        const joined = !!(await db.query('SELECT 1 FROM pilot_partner')).rowCount
+        const summary = config
+          ? await (await household(db, config)).overview(role)
+          : { member: role, environment: null }
+        return json({ ...summary, joined })
+      }
+      if (path.startsWith('household/') && method === 'POST') {
+        if (path === 'household/invite' && role === 'owner') return json(await auth.invite())
+        const config = settings(origin)
+        if (!config) throw new Problem(503, 'Plaid is not configured.')
+        return json(
+          await (await household(db, config)).action(role, path.slice('household/'.length), body),
+        )
+      }
+      if (role !== 'owner') throw new Problem(403, 'Owner access required.')
+    }
+    if (cron && path === 'household/cron') {
+      const config = settings(origin)
+      if (!config) return json({ enabled: false })
+      return json(await (await household(db, config)).refresh())
     }
     const { store, scenarios } = await postgres(db)
     if (path === 'scenarios') {

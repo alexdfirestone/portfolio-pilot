@@ -122,7 +122,7 @@ function Breakdown({ plan }: { plan: Projection }) {
   )
 }
 
-export default function Simulator({ children }: { children: ReactNode }) {
+export default function Simulator({ children, hosted }: { children: ReactNode; hosted: boolean }) {
   const [list, setList] = useState<Option[]>([])
   const [saved, set] = useState<Saved>()
   const [amount, change] = useState('2500')
@@ -199,6 +199,7 @@ export default function Simulator({ children }: { children: ReactNode }) {
               Simulate
             </a>
             <a href="/#activity">Activity</a>
+            {hosted && <a href="/accounts">Accounts</a>}
           </nav>
           <span className="sandbox">
             <FlaskConical size={15} /> Preview

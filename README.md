@@ -1,6 +1,6 @@
 # Portfolio Pilot
 
-A personal, buy-only TypeScript API for investing a dollar budget across nested groups of US stocks and ETFs. Both supported modes use simulated money. There is no live trading endpoint, bank connection, sell path or background deposit monitor.
+A personal, buy-only TypeScript API for investing a dollar budget across nested groups of US stocks and ETFs. Both supported modes use simulated money. An optional read-only Plaid integration tracks household finances separately. There is no live trading endpoint, money movement, sell path or background deposit monitor.
 
 ## Paper trading on Vercel
 
@@ -29,6 +29,26 @@ Cron checks pending transfers every minute on weekdays from 13:00 through 21:59 
 To use the stdio MCP server with Vercel, set `PILOT_REMOTE_ORIGIN` to the production origin and `PILOT_AGENT_TOKEN` to the same planning token in the local MCP process. The hosted API enforces planning-only access even when local order flags are set.
 
 For integration tests use a separate disposable PostgreSQL database with `PILOT_TEST_DATABASE_URL` set and run `npm run check`. The tests use an isolated schema and simulated fills. They require no brokerage credentials.
+
+## Household accounts on Vercel
+
+The hosted **Accounts** tab supports one owner and one invited partner. Both see all linked balances, transactions and holdings. Each manages their own connections. The owner alone can use the investment features. The agent token cannot read household data. The app never combines paper cash or simulated portfolios with household net worth.
+
+1. In the [Plaid Dashboard](https://dashboard.plaid.com/), apply for Pay as you go and check the [pricing and billing terms](https://plaid.com/docs/account/billing/). Request the products you need. Complete Link setup, data transparency and institution-specific OAuth requirements. Register the exact redirect URI formed by appending `/accounts` to `PILOT_WEB_ORIGIN`.
+2. Configure these server-only variables in Vercel Production and redeploy. Use a dedicated sandbox environment with test credentials for initial validation. Each environment has its own links. Changing environments does **not** disconnect or stop billing for earlier links.
+
+| Variable | Value |
+| --- | --- |
+| `PLAID_ENV` | `sandbox` for testing or `production` for real US institutions |
+| `PLAID_CLIENT_ID` | Plaid client ID |
+| `PLAID_SECRET` | Matching environment secret, marked Sensitive |
+| `PLAID_TOKEN_KEY` | Independent random 32-byte key encoded as 64 hexadecimal characters, marked Sensitive. Generate once. Replacing it makes existing tokens unreadable. |
+
+3. In **Accounts**, select **Invite** to create a private, single-use link valid for 15 minutes. Share it securely with your partner. Creating another invitation invalidates the previous one. Each person signs in with their own passkey. There is no self-service member replacement.
+4. Choose **Connect**. Each new connection requests one product. Banks and cards use Transactions, brokerages use Investments, and payment details use Liabilities. A new production link can start a paid subscription. Link joint accounts once. Persistent account IDs help identify duplicates when available. Tap a balance to manually exclude it from net worth. This does not affect billing or sharing. Only USD balances with known amounts count.
+5. Check the first balances against the institution. Initial transaction history may take time. **Manage → Sync** pulls the latest available data. **Reconnect** repairs the existing connection. **Disconnect** calls Plaid item removal and deletes cached data for the connection. Confirm removal in Plaid before changing secrets or retiring the deployment.
+
+The household cron runs four times daily. It reads cached balances and syncs incremental transactions, holdings or loan details. No paid on-demand refresh endpoints are used. Tokens are encrypted with AES-256-GCM. Selected financial records are stored in PostgreSQL, so secure database access and backups accordingly.
 
 ## Try a $1,000 deposit
 

@@ -1,0 +1,280 @@
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto'
+import type { Client } from 'pg'
+import { z } from 'zod'
+import { ensureTables } from '../postgres.ts'
+import { Problem, cents, usd } from '../portfolio.ts'
+import {
+  plaid,
+  products,
+  PlaidError,
+  type Member,
+  type Settings,
+  type Product,
+  type Account,
+  type Transaction,
+} from './plaid.ts'
+
+type Link = {
+  id: string
+  member: Member
+  product: Product
+  institution: string
+  token: Buffer
+  cursor: string | null
+  accounts: Account[]
+  excluded: string[]
+  synced: Date | null
+  status: 'loading' | 'ready' | 'retry' | 'reconnect'
+}
+
+function seal(value: string, key: Buffer, context: string) {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  cipher.setAAD(Buffer.from(context))
+  return Buffer.concat([iv, cipher.update(value, 'utf8'), cipher.final(), cipher.getAuthTag()])
+}
+
+function open(data: Buffer, key: Buffer, context: string) {
+  const cipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
+  cipher.setAAD(Buffer.from(context))
+  cipher.setAuthTag(data.subarray(-16))
+  return Buffer.concat([cipher.update(data.subarray(12, -16)), cipher.final()]).toString()
+}
+
+export async function household(db: Client, config: Settings, request = fetch) {
+  await ensureTables(
+    db,
+    'pilot_links',
+    `
+    CREATE TABLE IF NOT EXISTS pilot_links (
+      id uuid PRIMARY KEY, environment text NOT NULL, item text NOT NULL, member text NOT NULL,
+      product text NOT NULL, institution text NOT NULL, token bytea NOT NULL, cursor text,
+      accounts jsonb NOT NULL DEFAULT '[]', excluded text[] NOT NULL DEFAULT '{}',
+      created timestamptz NOT NULL DEFAULT now(), synced timestamptz, status text NOT NULL DEFAULT 'loading',
+      UNIQUE(environment,item)
+    );
+    CREATE TABLE IF NOT EXISTS pilot_transactions (
+      link uuid REFERENCES pilot_links(id) ON DELETE CASCADE,
+      id text NOT NULL, account text NOT NULL, date date NOT NULL, entry jsonb NOT NULL,
+      PRIMARY KEY(link,id)
+    );
+    CREATE INDEX IF NOT EXISTS pilot_recent ON pilot_transactions(link,account,date DESC);
+  `,
+  )
+  const provider = plaid(config, request)
+  const env = config.environment
+
+  async function connection<T>(
+    id: string,
+    member: Member | null,
+    work: (link: Link, token: string) => Promise<T>,
+  ) {
+    // Each request has its own PostgreSQL session. Lock only this connection across network calls.
+    if (
+      !(await db.query('SELECT pg_try_advisory_lock(hashtextextended($1,1)) AS locked', [id]))
+        .rows[0].locked
+    )
+      throw new Problem(409, 'Sync in progress')
+    try {
+      const row = (
+        await db.query<Link>('SELECT * FROM pilot_links WHERE id=$1 AND environment=$2', [id, env])
+      ).rows[0]
+      if (!row || (member && row.member !== member))
+        throw new Problem(404, 'Connection unavailable')
+      return await work(row, open(row.token, config.key, env + row.id))
+    } finally {
+      await db.query('SELECT pg_advisory_unlock(hashtextextended($1,1))', [id])
+    }
+  }
+
+  async function sync(id: string, member: Member | null) {
+    return connection(id, member, async (link, token) => {
+      try {
+        const balances = await provider.balances(token, link.product)
+        const changes = new Map<string, Transaction | null>()
+        let cursor = link.cursor ?? undefined
+        if (link.product === 'transactions') {
+          // A pagination mutation or timeout leaves the old cursor intact for the next sync.
+          while (true) {
+            const page = await provider.changes(token, cursor)
+            for (const tx of [...page.added, ...page.modified]) changes.set(tx.transaction_id, tx)
+            for (const tx of page.removed) changes.set(tx.transaction_id, null)
+            cursor = page.next_cursor
+            if (!page.has_more) break
+          }
+        }
+        await db.query('BEGIN')
+        try {
+          const upserts: Transaction[] = [],
+            removed: string[] = []
+          for (const [key, tx] of changes) tx ? upserts.push(tx) : removed.push(key)
+          if (removed.length)
+            await db.query('DELETE FROM pilot_transactions WHERE link=$1 AND id=ANY($2::text[])', [
+              id,
+              removed,
+            ])
+          if (upserts.length)
+            await db.query(
+              `INSERT INTO pilot_transactions(link,id,account,date,entry)
+            SELECT $1,x->>'transaction_id',x->>'account_id',(x->>'date')::date,x FROM jsonb_array_elements($2::jsonb) x
+            ON CONFLICT(link,id) DO UPDATE SET entry=excluded.entry,date=excluded.date,account=excluded.account`,
+              [id, JSON.stringify(upserts)],
+            )
+          await db.query(
+            `UPDATE pilot_links SET accounts=$2,cursor=$3,synced=now(),status='ready' WHERE id=$1`,
+            [id, JSON.stringify(balances), cursor],
+          )
+          await db.query('COMMIT')
+        } catch (e) {
+          await db.query('ROLLBACK')
+          throw e
+        }
+        return true
+      } catch (e) {
+        const status =
+          e instanceof PlaidError && e.code === 'ITEM_LOGIN_REQUIRED' ? 'reconnect' : 'retry'
+        await db.query('UPDATE pilot_links SET status=$2 WHERE id=$1', [id, status])
+        return false
+      }
+    })
+  }
+
+  async function overview(member: Member) {
+    const { rows } = await db.query<Link>(
+      `SELECT id,member,product,institution,accounts,excluded,status,synced
+      FROM pilot_links WHERE environment=$1 ORDER BY created`,
+      [env],
+    )
+    const linked = new Set<string>()
+    let assets = 0,
+      debt = 0
+    const links = rows.map((row) => ({
+      id: row.id,
+      mine: member === row.member,
+      product: row.product,
+      institution: row.institution,
+      status: row.status,
+      synced: row.synced?.toISOString() ?? null,
+      accounts: row.accounts.map((a) => {
+        const { current, iso_currency_code: currency } = a.balances
+        const excluded = row.excluded.includes(a.account_id)
+        const duplicate = !!a.persistent_account_id && linked.has(a.persistent_account_id)
+        const counted = !excluded && !duplicate && current !== null && currency === 'USD'
+        if (counted) {
+          if (a.persistent_account_id) linked.add(a.persistent_account_id)
+          if (a.type === 'credit' || a.type === 'loan') debt += cents(String(current))
+          else assets += cents(String(current))
+        }
+        return {
+          id: a.account_id,
+          name: a.name,
+          mask: a.mask,
+          type: a.type,
+          current,
+          currency,
+          counted,
+          excluded,
+          duplicate,
+          holdings: a.holdings,
+          due: a.due,
+          payment: a.payment,
+        }
+      }),
+    }))
+    return {
+      environment: env,
+      member,
+      links,
+      assets: usd(assets),
+      debt: usd(debt),
+      net: usd(assets - debt),
+    }
+  }
+
+  async function action(member: Member, path: string, body: unknown) {
+    if (path === 'link') {
+      const { product } = z.object({ product: products }).parse(body)
+      return provider.link(member, product)
+    }
+    if (path === 'exchange') {
+      const { product, institution, publicToken } = z
+        .object({
+          product: products,
+          institution: z.string().trim().min(1).max(300),
+          publicToken: z.string().min(1),
+        })
+        .parse(body)
+      const id = randomUUID()
+      const { access_token, item_id } = await provider.exchange(publicToken)
+      // Persist the token before fetching optional data. A sync failure never requires a new paid link.
+      const saved = await db.query(
+        `INSERT INTO pilot_links(id,environment,item,member,product,institution,token)
+        VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(environment,item) DO NOTHING`,
+        [id, env, item_id, member, product, institution, seal(access_token, config.key, env + id)],
+      )
+      if (!saved.rowCount) throw new Problem(409, 'Already connected')
+      await sync(id, member)
+      return { id }
+    }
+    const { id } = z.object({ id: z.uuid() }).parse(body)
+    if (path === 'transactions') {
+      const { account, offset } = z
+        .object({ account: z.string(), offset: z.number().int().min(0).default(0) })
+        .parse(body)
+      const { rows } = await db.query<{ entry: Transaction }>(
+        `SELECT t.entry FROM pilot_transactions t
+        JOIN pilot_links l ON t.link=l.id WHERE l.environment=$1 AND t.link=$2 AND t.account=$3
+        AND EXISTS (SELECT 1 FROM jsonb_array_elements(l.accounts) a WHERE a->>'account_id'=t.account)
+        ORDER BY t.date DESC,t.id LIMIT 50 OFFSET $4`,
+        [env, id, account, offset],
+      )
+      return rows.map(({ entry }) => entry)
+    }
+    if (path === 'sync') return { ok: await sync(id, member) }
+    return connection(id, member, async (link, token) => {
+      if (path === 'repair') return provider.link(member, link.product, token)
+      if (path === 'exclude') {
+        const { account, excluded } = z
+          .object({ account: z.string(), excluded: z.boolean() })
+          .parse(body)
+        if (!link.accounts.some((a) => a.account_id === account))
+          throw new Problem(404, 'Unknown account')
+        const list = new Set(link.excluded)
+        if (excluded) list.add(account)
+        else list.delete(account)
+        await db.query('UPDATE pilot_links SET excluded=$2 WHERE id=$1', [id, [...list]])
+        return { ok: true }
+      }
+      if (path === 'disconnect') {
+        try {
+          await provider.remove(token)
+        } catch (e) {
+          if (!(e instanceof PlaidError && e.code === 'ITEM_NOT_FOUND')) throw e
+        }
+        await db.query('DELETE FROM pilot_links WHERE id=$1', [id])
+        return { ok: true }
+      }
+      throw new Problem(404, 'Unknown operation')
+    })
+  }
+  async function refresh() {
+    const { rows } = await db.query(
+      `SELECT id FROM pilot_links WHERE environment=$1 AND status<>'reconnect'
+      AND (synced IS NULL OR synced < now()-interval '5 hours') ORDER BY synced NULLS FIRST`,
+      [env],
+    )
+    const until = Date.now() + 220000
+    let synced = 0
+    for (const { id } of rows) {
+      if (Date.now() > until) break
+      try {
+        if (await sync(id, null)) synced++
+      } catch (e) {
+        if (!(e instanceof Problem && [404, 409].includes(e.status))) throw e
+      }
+    }
+    return { synced, total: rows.length }
+  }
+  return { overview, action, refresh }
+}
+export type Overview = Awaited<ReturnType<Awaited<ReturnType<typeof household>>['overview']>>

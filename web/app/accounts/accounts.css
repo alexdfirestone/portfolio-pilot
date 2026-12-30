@@ -1,0 +1,71 @@
+.houseTag,
+.institution h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.houseTag,
+.manage {
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 540;
+}
+.household .cash,
+.household .actions {
+  flex-wrap: wrap;
+}
+.household .cash b {
+  margin-right: 8px;
+}
+.household .error,
+.houseStatus {
+  margin-top: 18px;
+}
+.houseStatus,
+.institution p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.institution {
+  margin-top: 34px;
+}
+.institution h2 {
+  font-size: 21px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.institution p {
+  margin: 5px 0 15px;
+}
+.institution .manage {
+  padding: 8px;
+}
+.accountRow {
+  width: 100%;
+  text-align: left;
+}
+.accountRow span,
+.household .line span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.accountRow b {
+  margin-left: auto;
+}
+.accountRow svg {
+  color: var(--muted);
+}
+.household .line b {
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.household .invite {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.household .danger {
+  color: #a33e35;
+  margin-top: 24px;
+}
