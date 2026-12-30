@@ -15,6 +15,8 @@ export async function identity(): Promise<Identity | null> {
   if (!user || user.id !== session.userId) return null
   const email = user.primaryEmailAddress
   return {
+    userId: user.id,
+    sessionId: session.sessionId,
     email: email?.emailAddress ?? '',
     verified: email?.verification?.status === 'verified',
     secondFactor: (session.factorVerificationAge?.[1] ?? -1) >= 0,

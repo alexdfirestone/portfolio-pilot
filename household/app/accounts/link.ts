@@ -23,6 +23,22 @@ type Link = {
   }): Handler
 }
 
+async function verifySession() {
+  const { startRegistration, startAuthentication } = await import('@simplewebauthn/browser')
+  type Step =
+    | { verified: true }
+    | ({ verified?: false; id: string } & (
+        | { register: true; options: Parameters<typeof startRegistration>[0]['optionsJSON'] }
+        | { register: false; options: Parameters<typeof startAuthentication>[0]['optionsJSON'] }
+      ))
+  const step = await request<Step>('household/passkey/options', {})
+  if (step.verified) return
+  const response = step.register
+    ? await startRegistration({ optionsJSON: step.options })
+    : await startAuthentication({ optionsJSON: step.options })
+  await request('household/passkey/verify', { id: step.id, response })
+}
+
 const storageKey = 'household-plaid-flow'
 async function script() {
   const browser = window as Window & { Plaid?: Link }
@@ -42,6 +58,7 @@ export async function link(
   member: Member,
   start?: { product: Product; excludeNew?: boolean; includeActivity?: boolean; id?: string },
 ) {
+  if (start) await verifySession()
   const sdk = await script()
   let flow: Flow
   if (start) {

@@ -1,7 +1,13 @@
 import { Problem } from '../money.ts'
 import type { Member } from './plaid.ts'
 
-export type Identity = { email: string; verified: boolean; secondFactor: boolean }
+export type Identity = {
+  userId: string
+  sessionId: string
+  email: string
+  verified: boolean
+  secondFactor: boolean
+}
 export function householdMember(identity: Identity | null): Member {
   if (!identity) throw new Problem(401, 'Sign in to Household.')
   const owner = process.env.HOUSEHOLD_OWNER_EMAIL?.trim().toLowerCase()

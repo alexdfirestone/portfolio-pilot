@@ -10,7 +10,13 @@ test('Household requires a verified Clerk member, independent of Pilot cookies o
   process.env.HOUSEHOLD_ORIGIN = origin
   process.env.HOUSEHOLD_OWNER_EMAIL = 'owner@example.org'
   delete process.env.HOUSEHOLD_PARTNER_EMAIL
-  const owner = { email: 'Owner@example.org', verified: true, secondFactor: false }
+  const owner = {
+    userId: 'user1',
+    sessionId: 'session',
+    email: 'Owner@example.org',
+    verified: true,
+    secondFactor: false,
+  }
   const call = (who: typeof owner | null, path = '', source = origin) =>
     hostedRequest(
       new Request(origin + '/api/household' + path, {
@@ -33,7 +39,7 @@ test('Household requires a verified Clerk member, independent of Pilot cookies o
   assert.equal((await call(owner, '', 'https://other.example')).status, 403)
   assert.equal((await call(owner, '/cron')).status, 401)
   for (const path of ['/link', '/exchange', '/repair'])
-    assert.equal((await call(owner, path)).status, 403)
+    assert.equal((await call(owner, path)).status, 503)
   assert.deepEqual(await (await call(owner)).json(), { member: 'owner', environment: null })
   process.env.HOUSEHOLD_PARTNER_EMAIL = 'other@example.org'
   assert.equal(

@@ -2,7 +2,7 @@ import type { NextConfig } from 'next'
 const config: NextConfig = {
   devIndicators: false,
   poweredByHeader: false,
-  serverExternalPackages: ['pg'],
+  serverExternalPackages: ['pg', '@simplewebauthn/server'],
   outputFileTracingRoot: process.cwd(),
   turbopack: { root: process.cwd() },
   async headers() {

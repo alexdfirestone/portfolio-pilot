@@ -17,7 +17,7 @@ Use a dedicated Neon project in the US, a production Clerk instance for the cust
 | `PLAID_TOKEN_KEY` | Stable 32-byte encryption key encoded as 64 hex characters |
 | `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV` | Leave unset during review. Set matching credentials with `production` after approval. Use a separate database and credentials for `sandbox` |
 
-There is no sign-up page. Use Clerk restricted mode to prevent registration through other Clerk surfaces. The API always checks membership independently. Enable two-step verification and sign in with both factors before linking or repairing an account. Never reuse a member role for a different person without reviewing existing data. Use the root page for the budget and `/accounts` for private equity and CSV archives even before Plaid is active.
+There is no sign-up page. Use Clerk restricted mode to prevent registration through other Clerk surfaces. The API always checks membership independently. Linking and repairing institutions require a second factor. When Clerk has not verified one, the first connection prompts for a Household passkey. Further Link sessions require the same passkey. The check is bound to the Clerk user, session and domain, expires after 30 minutes and cannot log anyone in on its own. Never reuse a member role for a different person without reviewing existing data. Use the root page for the budget and `/accounts` for private equity and CSV archives even before Plaid is active.
 
 ## Local verification
 

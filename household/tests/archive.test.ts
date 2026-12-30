@@ -44,7 +44,16 @@ test(
           },
           body: JSON.stringify(data),
         }),
-        async () => (token ? { email: token, verified: true, secondFactor: true } : null),
+        async () =>
+          token
+            ? {
+                userId: token,
+                sessionId: 'session',
+                email: token,
+                verified: true,
+                secondFactor: true,
+              }
+            : null,
       )
     }
     assert.equal((await call('list', {}, '')).status, 401)

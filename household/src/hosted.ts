@@ -1,3 +1,4 @@
+import { passkey } from './household/passkey.ts'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { Problem } from './money.ts'
@@ -57,6 +58,7 @@ export async function hostedRequest(
     )
       throw new Problem(403, 'Invalid origin')
     const identity = await identify()
+    if (!identity) throw new Problem(401, 'Sign in to Household.')
     const member = householdMember(identity)
     if (method === 'GET' && path === 'household') {
       if (!config) return json({ member, environment: null })
@@ -70,9 +72,14 @@ export async function hostedRequest(
       throw new Problem(413, 'Payload too large')
     const body = JSON.parse(text)
     const action = path.slice('household/'.length)
-    if (['link', 'exchange', 'repair'].includes(action) && !identity?.secondFactor)
-      throw new Problem(403, 'Sign in with two-step verification to connect accounts.')
+    const linking = ['link', 'repair', 'exchange'].includes(action)
+    if (linking && !config) throw new Problem(503, 'Bank connections pending.')
     return await withDatabase(async (db) => {
+      const verification = passkey(db, origin, identity)
+      if (action === 'passkey/options')
+        return json(identity.secondFactor ? { verified: true } : await verification.options())
+      if (action === 'passkey/verify') return json(await verification.verify(body))
+      if (linking) await verification.requireVerification()
       if (action === 'equity') return json(await equity(db, member, body))
       if (action.startsWith('archive/'))
         return json(await archive(db, member, action.slice('archive/'.length), body))

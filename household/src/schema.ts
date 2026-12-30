@@ -57,6 +57,14 @@ CREATE TABLE IF NOT EXISTS household_equity(
       PRIMARY KEY(link,id)
     );
     CREATE INDEX IF NOT EXISTS household_investment_dates ON household_investments(link,account,date DESC,id);
+    CREATE TABLE IF NOT EXISTS household_passkeys(
+      clerk_user text PRIMARY KEY, id text UNIQUE NOT NULL, public_key bytea NOT NULL, counter bigint NOT NULL,
+      session_hash bytea, verified_until timestamptz
+    );
+    CREATE TABLE IF NOT EXISTS household_challenges(
+      id uuid PRIMARY KEY, clerk_user text NOT NULL, session_hash bytea NOT NULL,
+      registration boolean NOT NULL, challenge text NOT NULL, expires timestamptz NOT NULL DEFAULT now()+interval '5 minutes'
+    );
     COMMIT;
   `)
 }
