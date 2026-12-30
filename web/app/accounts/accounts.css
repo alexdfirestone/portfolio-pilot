@@ -69,3 +69,51 @@
   color: #a33e35;
   margin-top: 24px;
 }
+.archive .spread {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.archive [role='alert'] {
+  color: #a33e35;
+}
+.csvConfirm {
+  margin: 16px 0;
+  color: var(--muted);
+}
+.csvSearch {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 12px;
+  width: 100%;
+  padding: 12px;
+  margin: 16px 0;
+  font-size: 16px;
+}
+.csvTable {
+  overflow: auto;
+  max-height: 55dvh;
+  margin-bottom: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.csvTable table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.csvTable th,
+.csvTable td {
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 110px;
+  max-width: 320px;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 14px 10px 0;
+}
+.csvTable th {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+  position: sticky;
+  top: 0;
+  background: white;
+}

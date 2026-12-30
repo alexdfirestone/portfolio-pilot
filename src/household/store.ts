@@ -1,4 +1,5 @@
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
+import { seal, open } from './encryption.ts'
 import type { Client } from 'pg'
 import { z } from 'zod'
 import { ensureTables } from '../postgres.ts'
@@ -25,20 +26,6 @@ type Link = {
   excluded: string[]
   synced: Date | null
   status: 'loading' | 'ready' | 'retry' | 'reconnect'
-}
-
-function seal(value: string, key: Buffer, context: string) {
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
-  cipher.setAAD(Buffer.from(context))
-  return Buffer.concat([iv, cipher.update(value, 'utf8'), cipher.final(), cipher.getAuthTag()])
-}
-
-function open(data: Buffer, key: Buffer, context: string) {
-  const cipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
-  cipher.setAAD(Buffer.from(context))
-  cipher.setAuthTag(data.subarray(-16))
-  return Buffer.concat([cipher.update(data.subarray(12, -16)), cipher.final()]).toString()
 }
 
 export async function household(db: Client, config: Settings, request = fetch) {

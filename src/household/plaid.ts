@@ -139,6 +139,10 @@ export function plaid(config: Settings, request = fetch) {
             ? { redirect_uri: config.origin + '/accounts' }
             : {}),
           ...(access_token ? { access_token } : { products: [product] }),
+          // Plaid fixes this window the first time Transactions is enabled.
+          ...(!access_token && product === 'transactions'
+            ? { transactions: { days_requested: 730 } }
+            : {}),
         },
         z.object({ link_token: z.string() }),
       )

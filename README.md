@@ -48,7 +48,17 @@ The hosted **Accounts** tab supports one owner and one invited partner. Both see
 4. Choose **Connect**. Each new connection requests one product. Banks and cards use Transactions, brokerages use Investments, and payment details use Liabilities. A new production link can start a paid subscription. Link joint accounts once. Persistent account IDs help identify duplicates when available. Tap a balance to manually exclude it from net worth. This does not affect billing or sharing. Only USD balances with known amounts count.
 5. Check the first balances against the institution. Initial transaction history may take time. **Manage → Sync** pulls the latest available data. **Reconnect** repairs the existing connection. **Disconnect** calls Plaid item removal and deletes cached data for the connection. Confirm removal in Plaid before changing secrets or retiring the deployment.
 
+New bank and credit card connections request 730 days of Transactions history. The institution may return less. Plaid fixes this window on first activation, so reconnecting an existing Item does not extend it.
+
 The household cron runs four times daily. It reads cached balances and syncs incremental transactions, holdings or loan details. No paid on-demand refresh endpoints are used. Tokens are encrypted with AES-256-GCM. Selected financial records are stored in PostgreSQL, so secure database access and backups accordingly.
+
+### Origin transaction history
+
+Use **Accounts → Origin archive → Import CSV** for an all-accounts export from Origin. Select all dates when exporting. The preview runs in your browser with a UTF-8 CSV up to 64 MiB. Check the rows and select **Save to household** to share the entire file with both passkey holders. Household storage requires PostgreSQL and `PLAID_TOKEN_KEY` and works before activating Plaid.
+
+The server encrypts the file in chunks and verifies its digest before publishing it to the household. Identical exports appear once. Search covers every column of an open export. **Download** restores the original bytes, including any formulas or notes in the original file. Keep a separate private backup. Losing the encryption key prevents recovery.
+
+The archive and Plaid are independent. Overlapping exports remain separate snapshots. Archive rows never enter the live feed, net worth calculation, paper account, or MCP. Never commit a real financial export to Git.
 
 ## Try a $1,000 deposit
 

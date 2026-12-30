@@ -4,7 +4,10 @@ import { ChevronRight, Plus, X, UserPlus, RefreshCw, Landmark, LockKeyhole } fro
 import type { Overview } from '../../../src/household/store'
 import type { Transaction, Product } from '../../../src/household/plaid'
 import { request, money } from '../api'
+import dynamic from 'next/dynamic'
 import { link } from './link'
+
+const HistoryArchive = dynamic(() => import('./history'))
 
 type Data = ({ environment: null; member: 'owner' | 'partner' } | Overview) & { joined: boolean }
 type Connection = Overview['links'][number]
@@ -248,6 +251,7 @@ export default function Accounts({ children }: { children: ReactNode }) {
             ))}
           </section>
         ))}
+        {data && <HistoryArchive member={data.member} />}
         <dialog
           ref={dialog}
           onCancel={close}

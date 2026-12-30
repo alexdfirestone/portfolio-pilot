@@ -1,3 +1,4 @@
+import { archive } from './household/archive.ts'
 import { settings } from './household/plaid.ts'
 import { household } from './household/store.ts'
 import { Client } from 'pg'
@@ -76,7 +77,8 @@ export async function hostedRequest(request: Request, adapters?: Adapters) {
   let db: Client | undefined
   try {
     const text = method === 'GET' ? '' : await request.text()
-    if (text.length > 131072) throw new Problem(413, 'Payload too large')
+    if (text.length > (path === 'household/archive/write' ? 1410000 : 131072))
+      throw new Problem(413, 'Payload too large')
     const body = text ? JSON.parse(text) : {}
     db = database()
     db.on('error', () => console.error('PostgreSQL connection interrupted'))
@@ -106,6 +108,9 @@ export async function hostedRequest(request: Request, adapters?: Adapters) {
         return json({ ...summary, joined })
       }
       if (path.startsWith('household/') && method === 'POST') {
+        if (path.startsWith('household/archive/')) {
+          return json(await archive(db, role, path.slice('household/archive/'.length), body))
+        }
         if (path === 'household/invite' && role === 'owner') return json(await auth.invite())
         const config = settings(origin)
         if (!config) throw new Problem(503, 'Plaid is not configured.')
