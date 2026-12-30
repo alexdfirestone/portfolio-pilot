@@ -31,6 +31,7 @@ From this directory run `npm ci`, then `HOUSEHOLD_TEST_DATABASE_URL=... npm run 
 | Accounts and balances | Current account metadata, type, subtype, mask, currency, balance, available amount and limit live under the connection. Cached balances reflect the institution's last successful update. Credit and loan balances reduce net worth. Null and non-USD balances stay out of USD totals. |
 | Transactions | `household_transactions` uses the connection and transaction ID. Preserve Plaid's amount sign, pending state, posted and authorization dates, pending reference, merchant identifiers and category. Corrections replace the existing row. Removals leave the active set. |
 | Securities and holdings | Positions carry the Plaid security ID, available identifiers, quantity, cost basis, institution price, price date, currency and reported value. A holding explains an account balance. Adding it again would double count the account. |
+| Investment activity | Opt in separately when linking a brokerage. Calling [investment transactions](https://plaid.com/docs/account/billing/) adds the activity subscription to holdings. The app requests up to two years before linking, keeps older rows, upserts activity and preserves cancellation references. Reconcile claims against statements. Activity never counts as everyday spending. |
 | Snapshots | `household_daily` keeps the last successful account and position observations per connection per UTC day. As-of views use each remaining connection's last observation on or before that date and today's exclusion choices. Missing days can mean stale data. Disconnect removes the associated snapshots and transactions. |
 | Liabilities | Optional Liabilities connections include payment amounts and due dates where available. Transactions is enough for ordinary card spending. |
 | Budget | `household_budgets` stores a shared USD limit per month and environment. Spending includes posted USD transactions outside income, transfers and loan payments. Refunds offset the category. Real classifications can be imperfect. |
@@ -54,7 +55,6 @@ New HTTPS links register `/api/plaid/webhook`. The server [verifies Plaid signat
 ## Next work before relying on analysis
 
 - Separate the household account identity from provider IDs, model individual versus joint ownership. Preserve user edits separately from provider corrections.
-- Add a separate investment activity ledger only after opting into [the additional subscription](https://plaid.com/docs/account/billing/). Fetch up to 24 months using date ranges and offset pagination, handle staged history, cancellations and updates, and reconcile buys, sales, fees and dividends against holdings. A holdings snapshot cannot reconstruct trade history.
 - Normalize earlier statement or Origin rows only after mapping accounts and signs. Track source file, original row and coverage period. Review overlapping ranges and ambiguous matches before counting them. Treat bank-to-wallet transfers and credit card payments as internal flows. A closed account's prior activity may require an export.
 
 ## Isolated local sample

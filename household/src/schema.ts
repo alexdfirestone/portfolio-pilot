@@ -50,6 +50,13 @@ CREATE TABLE IF NOT EXISTS household_equity(
       link uuid PRIMARY KEY REFERENCES household_links(id) ON DELETE CASCADE,
       revision uuid NOT NULL, received timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE household_links ADD COLUMN IF NOT EXISTS activity_status text;
+    CREATE TABLE IF NOT EXISTS household_investments (
+      link uuid REFERENCES household_links(id) ON DELETE CASCADE,
+      id text NOT NULL, account text NOT NULL, date date NOT NULL, entry jsonb NOT NULL,
+      PRIMARY KEY(link,id)
+    );
+    CREATE INDEX IF NOT EXISTS household_investment_dates ON household_investments(link,account,date DESC,id);
     COMMIT;
   `)
 }

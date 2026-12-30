@@ -21,10 +21,28 @@ const domains = await clerk('domains')
 const primary = domains.data.find((d: { is_satellite: boolean }) => !d.is_satellite)
 const host = new URL(HOUSEHOLD_ORIGIN).hostname
 if (primary?.name !== host) throw new Error('Clerk domain does not match Household.')
-for (const { host: name, value, required } of primary.cname_targets ?? []) {
-  // CNAMEs are public DNS configuration. Do not log the instance, user or credentials.
-  if (typeof name === 'string' && typeof value === 'string')
-    console.log('Clerk CNAME', name, value, !!required)
+// Verify that browsers can reach the dedicated production authentication domain.
+try {
+  const response = await fetch('https://clerk.' + host + '/v1/environment', {
+    redirect: 'error',
+    signal: AbortSignal.timeout(6000),
+  })
+  if (response.ok) {
+    const data = await response.json()
+    const settings = data.user_settings
+    console.log(
+      'Clerk frontend reachable',
+      response.status,
+      'signup mode',
+      settings?.sign_up?.mode,
+      'TOTP',
+      settings?.attributes?.authenticator_app?.enabled,
+      'email codes',
+      settings?.attributes?.email_address?.first_factors?.includes('email_code'),
+    )
+  } else console.warn('Clerk frontend status', response.status)
+} catch {
+  console.warn('Clerk frontend pending DNS or certificate')
 }
 for (const address of [HOUSEHOLD_OWNER_EMAIL, HOUSEHOLD_PARTNER_EMAIL]) {
   if (!address) continue

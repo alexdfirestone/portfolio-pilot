@@ -14,6 +14,7 @@ import {
   type Product,
   type Account,
   type Transaction,
+  type Investment,
 } from './plaid.ts'
 
 type Link = {
@@ -23,6 +24,8 @@ type Link = {
   institution: string
   token: Buffer
   revision: string | null
+  activity_status: string | null
+  created: Date
   cursor: string | null
   accounts: Account[]
   excluded: string[]
@@ -85,6 +88,22 @@ export async function household(db: Client, config: Settings, request = fetch) {
             if (!page.has_more) break
           }
         }
+        // Calling this endpoint starts a second subscription. Only explicit opt-in enables it.
+        let activity: Investment[] = []
+        let activityStatus = link.activity_status
+        if (link.product === 'investments' && link.activity_status) {
+          const start = new Date(link.created)
+          start.setUTCFullYear(start.getUTCFullYear() - 2)
+          try {
+            activity = await provider.activity(token, start.toISOString().slice(0, 10))
+            activityStatus = 'synced'
+          } catch (error) {
+            activityStatus =
+              error instanceof PlaidError && error.code === 'PRODUCT_NOT_READY'
+                ? 'loading'
+                : 'retry'
+          }
+        }
         await db.query('BEGIN')
         try {
           const upserts: Transaction[] = [],
@@ -102,9 +121,16 @@ export async function household(db: Client, config: Settings, request = fetch) {
             ON CONFLICT(link,id) DO UPDATE SET entry=excluded.entry,date=excluded.date,account=excluded.account`,
               [id, JSON.stringify(upserts)],
             )
+          if (activity.length)
+            await db.query(
+              `INSERT INTO household_investments(link,id,account,date,entry)
+             SELECT $1,x->>'investment_transaction_id',x->>'account_id',(x->>'date')::date,x FROM jsonb_array_elements($2::jsonb) x
+             ON CONFLICT(link,id) DO UPDATE SET entry=excluded.entry,date=excluded.date,account=excluded.account`,
+              [id, JSON.stringify(activity)],
+            )
           await db.query(
-            `UPDATE household_links SET accounts=$2,cursor=$3,synced=now(),history_status=$4,excluded=$5,status='ready' WHERE id=$1`,
-            [id, JSON.stringify(balances), cursor, historyStatus, [...excluded]],
+            `UPDATE household_links SET activity_status=$6,accounts=$2,cursor=$3,synced=now(),history_status=$4,excluded=$5,status='ready' WHERE id=$1`,
+            [id, JSON.stringify(balances), cursor, historyStatus, [...excluded], activityStatus],
           )
           await db.query(
             `INSERT INTO household_daily(link,day,accounts)
@@ -140,7 +166,7 @@ export async function household(db: Client, config: Settings, request = fetch) {
         FROM household_links l JOIN LATERAL (
           SELECT accounts,observed FROM household_daily WHERE link=l.id AND day <= $2 ORDER BY day DESC LIMIT 1
         ) d ON true WHERE l.environment=$1 ORDER BY l.created,l.id`
-        : `SELECT id,member,product,institution,accounts,excluded,status,synced,history_status
+        : `SELECT id,member,product,institution,accounts,excluded,status,synced,activity_status,history_status
       FROM household_links WHERE environment=$1 ORDER BY created,id`,
       day ? [env, day] : [env],
     )
@@ -154,6 +180,7 @@ export async function household(db: Client, config: Settings, request = fetch) {
       institution: row.institution,
       status: row.status,
       historyStatus: row.history_status,
+      activityStatus: row.activity_status,
       synced: row.synced?.toISOString() ?? null,
       accounts: row.accounts.map((a) => {
         const { current, iso_currency_code: currency } = a.balances
@@ -204,7 +231,15 @@ export async function household(db: Client, config: Settings, request = fetch) {
       return provider.link(member, product)
     }
     if (path === 'exchange') {
-      const { product, institution, publicToken, excludeNew, institutionId, selected } = z
+      const {
+        product,
+        institution,
+        publicToken,
+        excludeNew,
+        institutionId,
+        selected,
+        includeActivity,
+      } = z
         .object({
           product: products,
           institution: z.string().trim().min(1).max(300),
@@ -220,6 +255,7 @@ export async function household(db: Client, config: Settings, request = fetch) {
             )
             .default([]),
           publicToken: z.string().min(1),
+          includeActivity: z.boolean().default(false),
           excludeNew: z.boolean().default(false),
         })
         .parse(body)
@@ -251,8 +287,8 @@ export async function household(db: Client, config: Settings, request = fetch) {
       const { access_token, item_id } = await provider.exchange(publicToken)
       // Persist the token before fetching optional data. A sync failure never requires a new paid link.
       const saved = await db.query(
-        `INSERT INTO household_links(id,environment,item,member,product,institution,token,exclude_new,institution_id)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(environment,item) DO NOTHING`,
+        `INSERT INTO household_links(id,environment,item,member,product,institution,token,exclude_new,institution_id,activity_status)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(environment,item) DO NOTHING`,
         [
           id,
           env,
@@ -263,6 +299,7 @@ export async function household(db: Client, config: Settings, request = fetch) {
           seal(access_token, config.key, env + id),
           excludeNew,
           institutionId,
+          product === 'investments' && includeActivity ? 'loading' : null,
         ],
       )
       if (!saved.rowCount) throw new Problem(409, 'Already connected')
@@ -270,12 +307,13 @@ export async function household(db: Client, config: Settings, request = fetch) {
       return { id }
     }
     const { id } = z.object({ id: z.uuid() }).parse(body)
-    if (path === 'transactions') {
+    if (path === 'transactions' || path === 'activity') {
       const { account, offset } = z
         .object({ account: z.string(), offset: z.number().int().min(0).default(0) })
         .parse(body)
-      const { rows } = await db.query<{ entry: Transaction }>(
-        `SELECT t.entry FROM household_transactions t
+      const table = path === 'activity' ? 'household_investments' : 'household_transactions'
+      const { rows } = await db.query<{ entry: Transaction | Investment }>(
+        `SELECT t.entry FROM ${table} t
         JOIN household_links l ON t.link=l.id WHERE l.environment=$1 AND t.link=$2 AND t.account=$3
         AND EXISTS (SELECT 1 FROM jsonb_array_elements(l.accounts) a WHERE a->>'account_id'=t.account)
         ORDER BY t.date DESC,t.id LIMIT 50 OFFSET $4`,
@@ -316,6 +354,8 @@ export async function household(db: Client, config: Settings, request = fetch) {
     const product = new Map([
       ['TRANSACTIONS:SYNC_UPDATES_AVAILABLE', 'transactions'],
       ['HOLDINGS:DEFAULT_UPDATE', 'investments'],
+      ['INVESTMENTS_TRANSACTIONS:DEFAULT_UPDATE', 'investments'],
+      ['INVESTMENTS_TRANSACTIONS:HISTORICAL_UPDATE', 'investments'],
       ['LIABILITIES:DEFAULT_UPDATE', 'liabilities'],
     ]).get(kind)
     if (

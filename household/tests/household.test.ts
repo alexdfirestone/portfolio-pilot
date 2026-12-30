@@ -308,3 +308,88 @@ test(
     assert.deepEqual(await equity(db, 'partner', { action: 'remove', id: item.id }), [])
   },
 )
+
+test(
+  'investment activity is opt-in, paginated, separate from spending and recoverable',
+  { skip: !connectionString },
+  async (t) => {
+    const db = new Client({ connectionString })
+    await db.connect()
+    const schema = 'invest_' + randomUUID().replaceAll('-', '')
+    await db.query('CREATE SCHEMA ' + schema)
+    await db.query('SET search_path TO ' + schema)
+    t.after(async () => {
+      await db.query('DROP SCHEMA ' + schema + ' CASCADE')
+      await db.end()
+    })
+    await migrate(db)
+    await migrate(db)
+    const calls: number[] = []
+    let loading = true
+    const store = await household(db, config, async (url, init) => {
+      const body = JSON.parse(String(init?.body))
+      const path = new URL(String(url)).pathname
+      if (path === '/item/public_token/exchange')
+        return Response.json({ item_id: body.public_token, access_token: body.public_token })
+      if (path === '/investments/holdings/get')
+        return Response.json({
+          accounts: [{ ...bank, type: 'investment' }],
+          holdings: [],
+          securities: [],
+        })
+      if (path === '/item/remove') return Response.json({})
+      assert.equal(path, '/investments/transactions/get')
+      assert.equal(body.access_token, 'opted-in')
+      const offset = body.options.offset
+      calls.push(offset)
+      if (loading) return Response.json({ error_code: 'PRODUCT_NOT_READY' }, { status: 400 })
+      return Response.json({
+        securities: [{ security_id: 's', ticker_symbol: 'DEMO' }],
+        total_investment_transactions: 2,
+        investment_transactions: [
+          {
+            account_id: 'A',
+            investment_transaction_id: 'act' + offset,
+            security_id: 's',
+            name: 'Demo',
+            date: '2026-01-02',
+            type: 'buy',
+            amount: 4,
+            iso_currency_code: 'USD',
+            cancel_transaction_id: offset ? 'act0' : null,
+          },
+        ],
+      })
+    })
+    const payload = { institution: 'Brokerage', product: 'investments' }
+    await store.action('partner', 'exchange', { ...payload, publicToken: 'holdings-only' })
+    assert.deepEqual(calls, [])
+    const { id } = (await store.action('owner', 'exchange', {
+      ...payload,
+      publicToken: 'opted-in',
+      includeActivity: true,
+    })) as { id: string }
+    const initial = (await store.overview('owner')).links.find((l) => l.id === id)!
+    assert.equal(initial.activityStatus, 'loading')
+    assert.equal(initial.status, 'ready')
+    loading = false
+    await store.enqueue({
+      item_id: 'opted-in',
+      webhook_type: 'INVESTMENTS_TRANSACTIONS',
+      webhook_code: 'HISTORICAL_UPDATE',
+    })
+    assert.equal((await store.refresh()).synced, 1)
+    await store.action('owner', 'sync', { id })
+    assert.deepEqual(calls, [0, 0, 1, 0, 1])
+    const items = (await store.action('partner', 'activity', { id, account: 'A' })) as {
+      symbol: string
+      cancel_transaction_id: string
+    }[]
+    assert.equal(items.length, 2)
+    assert.equal(items[0].symbol, 'DEMO')
+    assert.equal(items[1].cancel_transaction_id, 'act0')
+    assert.equal((await feed(db, 'sandbox', {})).total, 0)
+    await store.action('owner', 'disconnect', { id })
+    assert.equal((await db.query('SELECT 1 FROM household_investments')).rowCount, 0)
+  },
+)

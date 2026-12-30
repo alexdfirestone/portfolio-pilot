@@ -3,7 +3,7 @@ import { PrivateEquity } from '../household/equity'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Plus, X, RefreshCw, Landmark, LockKeyhole } from 'lucide-react'
 import type { Overview } from '../../src/household/store'
-import type { Transaction, Product } from '../../src/household/plaid'
+import type { Transaction, Investment, Product } from '../../src/household/plaid'
 import { request, money } from '../api'
 import dynamic from 'next/dynamic'
 import { BudgetView, Transactions, Positions, display } from '../household/views'
@@ -20,14 +20,25 @@ const products: Record<Product, string> = {
   investments: 'Investments',
   liabilities: 'Loans & payment details',
 }
-function History({ id, account }: { id: string; account: string }) {
-  const [rows, set] = useState<Transaction[]>([])
+function History({
+  id,
+  account,
+  activity = false,
+}: {
+  id: string
+  account: string
+  activity?: boolean
+}) {
+  const [rows, set] = useState<(Transaction | Investment)[]>([])
   const [error, fail] = useState('')
   const [more, next] = useState(false)
   async function load(offset: number) {
     next(false)
     try {
-      const page = await request<Transaction[]>('household/transactions', { id, account, offset })
+      const page = await request<(Transaction | Investment)[]>(
+        activity ? 'household/activity' : 'household/transactions',
+        { id, account, offset },
+      )
       set((list) => (offset ? [...list, ...page] : page))
       next(page.length === 50)
     } catch (e) {
@@ -36,25 +47,38 @@ function History({ id, account }: { id: string; account: string }) {
   }
   useEffect(() => {
     void load(0)
-  }, [id, account])
+  }, [id, account, activity])
   return (
     <>
       {error && <p role="alert">{error}</p>}
-      {rows.map((tx) => (
-        <div className="line" key={tx.transaction_id}>
-          <span>
-            {tx.merchant_name || tx.name}
-            <small>
-              {tx.date} ·{' '}
-              {tx.pending
-                ? 'Pending'
-                : tx.personal_finance_category?.primary.toLowerCase().replaceAll('_', ' ') ||
-                  'Other'}
-            </small>
-          </span>
-          <b>{display(-tx.amount, tx.iso_currency_code)}</b>
-        </div>
-      ))}
+      {activity && <h2>Activity</h2>}
+      {rows.map((tx) =>
+        'investment_transaction_id' in tx ? (
+          <div className="line" key={tx.investment_transaction_id}>
+            <span>
+              {tx.symbol || tx.name}
+              <small>
+                {tx.date} · {tx.cancel_transaction_id ? 'Cancellation' : tx.subtype || tx.type}
+              </small>
+            </span>
+            <b>{display(-tx.amount, tx.iso_currency_code)}</b>
+          </div>
+        ) : (
+          <div className="line" key={tx.transaction_id}>
+            <span>
+              {tx.merchant_name || tx.name}
+              <small>
+                {tx.date} ·{' '}
+                {tx.pending
+                  ? 'Pending'
+                  : tx.personal_finance_category?.primary.toLowerCase().replaceAll('_', ' ') ||
+                    'Other'}
+              </small>
+            </span>
+            <b>{display(-tx.amount, tx.iso_currency_code)}</b>
+          </div>
+        ),
+      )}
       {more && (
         <button className="secondary wide" onClick={() => void load(rows.length)}>
           More
@@ -89,6 +113,7 @@ export default function Accounts({
   const [panel, show] = useState<Panel | null>(null)
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
+  const [includeActivity, include] = useState(false)
   const [excludeNew, exclude] = useState(false)
   const [product, pick] = useState<Product>('transactions')
   const dialog = useRef<HTMLDialogElement>(null)
@@ -136,7 +161,12 @@ export default function Accounts({
     if (!summary) return
     close()
     void run(async () => {
-      await link(summary.member, { product, id, excludeNew })
+      await link(summary.member, {
+        product,
+        id,
+        excludeNew,
+        includeActivity: product === 'investments' && includeActivity,
+      })
       exclude(false)
       await load()
     })
@@ -210,6 +240,7 @@ export default function Accounts({
                     disabled={busy}
                     onClick={() => {
                       exclude(false)
+                      include(false)
                       show('connect')
                     }}
                   >
@@ -316,6 +347,17 @@ export default function Accounts({
                     ))}
                   </select>
                 </label>
+                {product === 'investments' && (
+                  <label className="countLink">
+                    <input
+                      type="checkbox"
+                      checked={includeActivity}
+                      onChange={(e) => include(e.target.checked)}
+                    />
+                    Include investment activity{' '}
+                    {summary?.environment === 'production' && '(+$0.35/month)'}
+                  </label>
+                )}
                 <label className="countLink">
                   <input
                     type="checkbox"
@@ -327,7 +369,13 @@ export default function Accounts({
                 <p>Shared with your household. Link joint accounts once.</p>
                 {summary?.environment === 'production' && (
                   <p>
-                    {{ transactions: '$0.30', investments: '$0.18', liabilities: '$0.20' }[product]}{' '}
+                    {
+                      {
+                        transactions: '$0.30',
+                        investments: includeActivity ? '$0.53' : '$0.18',
+                        liabilities: '$0.20',
+                      }[product]
+                    }{' '}
                     per connection / month
                   </p>
                 )}
@@ -380,6 +428,18 @@ export default function Accounts({
                     <b>{display(h.value, h.iso_currency_code ?? account.currency)}</b>
                   </div>
                 ))}
+                {connection.activityStatus && (
+                  <>
+                    {connection.activityStatus !== 'synced' && (
+                      <p>
+                        {connection.activityStatus === 'retry'
+                          ? 'Activity delayed'
+                          : 'Loading activity…'}
+                      </p>
+                    )}
+                    <History activity key={account.id} id={connection.id} account={account.id} />
+                  </>
+                )}
                 {connection.product === 'transactions' && (
                   <History key={account.id} id={connection.id} account={account.id} />
                 )}

@@ -99,6 +99,27 @@ const holdings = accounts.extend({
     }),
   ),
 })
+const investment = z.object({
+  investment_transaction_id: z.string(),
+  account_id: z.string(),
+  security_id: z.string().nullish(),
+  cancel_transaction_id: z.string().nullish(),
+  name: z.string(),
+  date: z.iso.date(),
+  type: z.string(),
+  subtype: z.string().nullish(),
+  amount: z.number(),
+  quantity: z.number().nullish(),
+  price: z.number().nullish(),
+  fees: z.number().nullish(),
+  iso_currency_code: z.string().nullable(),
+})
+export type Investment = z.infer<typeof investment> & { symbol?: string | null }
+const activityPage = z.object({
+  investment_transactions: z.array(investment),
+  total_investment_transactions: z.int().nonnegative(),
+  securities: z.array(z.object({ security_id: z.string(), ticker_symbol: z.string().nullish() })),
+})
 const liability = z.object({
   account_id: z.string().nullable(),
   next_payment_due_date: z.string().nullish(),
@@ -203,6 +224,29 @@ export function plaid(config: Settings, request = fetch) {
     remove: (access_token: string) => call('item/remove', { access_token }, z.object({})),
     changes: (access_token: string, cursor?: string) =>
       call('transactions/sync', { access_token, cursor, count: 500 }, page),
+    async activity(access_token: string, start_date: string): Promise<Investment[]> {
+      const entries = new Map<string, Investment>()
+      const end_date = new Date().toISOString().slice(0, 10)
+      let offset = 0
+      while (true) {
+        const page = await call(
+          'investments/transactions/get',
+          { access_token, start_date, end_date, options: { count: 500, offset } },
+          activityPage,
+        )
+        const symbols = new Map(page.securities.map((s) => [s.security_id, s.ticker_symbol]))
+        for (const tx of page.investment_transactions) {
+          entries.set(tx.investment_transaction_id, {
+            ...tx,
+            symbol: tx.security_id ? symbols.get(tx.security_id) : null,
+          })
+        }
+        offset += page.investment_transactions.length
+        if (offset >= page.total_investment_transactions) break
+        if (!page.investment_transactions.length) throw new PlaidError('INCOMPLETE_HISTORY')
+      }
+      return [...entries.values()]
+    },
     async balances(access_token: string, product: Product): Promise<Account[]> {
       if (product === 'investments') {
         const data = await call('investments/holdings/get', { access_token }, holdings)
