@@ -131,7 +131,7 @@ export function plaid(config: Settings, request = fetch) {
       return call(
         'link/token/create',
         {
-          client_name: 'Portfolio Pilot',
+          client_name: 'Portfolio Pilot Household',
           language: 'en',
           country_codes: ['US'],
           user: { client_user_id },

@@ -34,6 +34,7 @@ test('one product per Link, distinct users, no additional subscription for repai
   await client.link('owner', 'transactions')
   await client.link('partner', 'investments')
   await client.link('owner', 'transactions', 'existing-token')
+  assert.equal(calls[0].client_name, 'Portfolio Pilot Household')
   assert.deepEqual(calls[0].products, ['transactions'])
   assert.deepEqual(calls[0].transactions, { days_requested: 730 })
   assert.equal(calls[1].transactions, undefined)
