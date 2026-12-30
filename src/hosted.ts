@@ -1,3 +1,6 @@
+import { equity } from './household/equity.ts'
+import { usesClerk, householdMember } from './household/access.ts'
+import { budget } from './household/ledger.ts'
 import { archive } from './household/archive.ts'
 import { settings } from './household/plaid.ts'
 import { household } from './household/store.ts'
@@ -40,7 +43,11 @@ function database() {
   return new Client({ connectionString, connectionTimeoutMillis: 10000, statement_timeout: 15000 })
 }
 
-export async function hostedRequest(request: Request, adapters?: Adapters) {
+export async function hostedRequest(
+  request: Request,
+  adapters?: Adapters,
+  clerkIdentity?: () => Promise<string | null>,
+) {
   const { method, headers } = request
   const url = new URL(request.url)
   const path = url.pathname.slice('/api/'.length)
@@ -86,7 +93,10 @@ export async function hostedRequest(request: Request, adapters?: Adapters) {
     if (!cron && !agent) {
       const auth = await passkeys(db, origin)
       const session = headers.get('cookie')?.match(/(?:^|;\s*)__Host-pilot=([\w-]+)/)?.[1] ?? ''
-      const role = await auth.role(session)
+      const clerk = usesClerk() && (path === 'household' || path.startsWith('household/'))
+      const role = clerk
+        ? householdMember((await clerkIdentity?.()) ?? null)
+        : await auth.role(session)
       if (path === 'auth/status' && method === 'GET')
         return json({ registered: await auth.registered(), signedIn: !!role, role })
       if (method === 'POST') {
@@ -105,14 +115,25 @@ export async function hostedRequest(request: Request, adapters?: Adapters) {
         const summary = config
           ? await (await household(db, config)).overview(role)
           : { member: role, environment: null }
-        return json({ ...summary, joined })
+        return json({ ...summary, joined: clerk || joined })
       }
       if (path.startsWith('household/') && method === 'POST') {
+        if (path === 'household/equity') return json(await equity(db, role, body))
         if (path.startsWith('household/archive/')) {
           return json(await archive(db, role, path.slice('household/archive/'.length), body))
         }
-        if (path === 'household/invite' && role === 'owner') return json(await auth.invite())
+        if (!clerk && path === 'household/invite' && role === 'owner')
+          return json(await auth.invite())
         const config = settings(origin)
+        if (path === 'household/budget')
+          return json(
+            await budget(
+              db,
+              config?.environment ??
+                (process.env.PLAID_ENV === 'sandbox' ? 'sandbox' : 'production'),
+              body,
+            ),
+          )
         if (!config) throw new Problem(503, 'Plaid is not configured.')
         return json(
           await (await household(db, config)).action(role, path.slice('household/'.length), body),

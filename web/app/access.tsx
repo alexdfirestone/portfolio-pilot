@@ -10,7 +10,13 @@ type Options = { id: string } & (
   | { register: false; options: Parameters<typeof startAuthentication>[0]['optionsJSON'] }
 )
 
-export default function Access({ children }: { children: ReactNode }) {
+export default function Access({
+  children,
+  household = false,
+}: {
+  children: ReactNode
+  household?: boolean
+}) {
   const [status, set] = useState<Status>()
   const [invite, join] = useState(false)
   const [code, change] = useState('')
@@ -24,7 +30,7 @@ export default function Access({ children }: { children: ReactNode }) {
     }
     request<Status>('auth/status')
       .then((s) => {
-        if (s.role === 'partner' && location.pathname !== '/accounts') location.replace('/accounts')
+        if (s.role === 'partner' && !household) location.replace('/household')
         else set(s)
       })
       .catch((e) => fail(e.message))
@@ -43,8 +49,7 @@ export default function Access({ children }: { children: ReactNode }) {
       await request('auth/verify', { id: challenge.id, response })
       change('')
       const status = await request<Status>('auth/status')
-      if (status.role === 'partner' && location.pathname !== '/accounts')
-        location.replace('/accounts')
+      if (status.role === 'partner' && !household) location.replace('/household')
       else set(status)
     } catch (e) {
       fail((e as Error).message)
@@ -72,7 +77,7 @@ export default function Access({ children }: { children: ReactNode }) {
     <main className="access">
       <div className="brand">
         <img src="/icon.svg" alt="" />
-        Portfolio Pilot
+        {household ? 'Household' : 'Portfolio Pilot'}
       </div>
       {status && (
         <>

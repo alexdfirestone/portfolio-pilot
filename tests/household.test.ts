@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { Client } from 'pg'
 import { plaid, settings, type Settings } from '../src/household/plaid.ts'
+import { spending, feed, budget } from '../src/household/ledger.ts'
 import { household } from '../src/household/store.ts'
 
 const config: Settings = {
@@ -123,7 +124,14 @@ test(
           accounts: body.access_token === 'access-first' ? [bank, credit] : [bank],
         })
       assert.equal(path, '/transactions/sync')
-      const page = { added: [], modified: [], removed: [], has_more: false, next_cursor: 'end' }
+      const page = {
+        transactions_update_status: 'HISTORICAL_UPDATE_COMPLETE',
+        added: [],
+        modified: [],
+        removed: [],
+        has_more: false,
+        next_cursor: 'end',
+      }
       if (!body.cursor)
         return Response.json({
           ...page,
@@ -172,6 +180,46 @@ test(
     assert.equal(view.links[1].accounts[0].duplicate, true)
     assert.equal(view.links[0].mine, false)
     assert.ok(!JSON.stringify(view).includes('access-first'))
+    assert.equal(view.links[0].historyStatus, 'HISTORICAL_UPDATE_COMPLETE')
+    assert.equal(
+      ((await store.action('partner', 'snapshot', { day: '2099-12-30' })) as typeof view).net,
+      view.net,
+    )
+    const month = '2026-03'
+    assert.deepEqual(await budget(db, 'sandbox', { month, limit: '500.40' }), { limit: '500.40' })
+    assert.deepEqual(await budget(db, 'production', { month }), { limit: null })
+    assert.deepEqual(await budget(db, 'sandbox', { month, limit: null }), { limit: null })
+    assert.equal((await feed(db, 'sandbox', { query: 'lUnCH' })).total, 1)
+    assert.equal((await feed(db, 'sandbox', { from: '2026-03-02' })).total, 0)
+    assert.equal((await feed(db, 'production', {})).total, 0)
+    for (const [key, amount, category] of [
+      ['refund', -2.99, 'OTHER'],
+      ['pay', -3250, 'INCOME'],
+      ['cc', 115, 'LOAN_PAYMENTS'],
+      ['savings', 35, 'TRANSFER_OUT'],
+      ['pending', 22, 'FOOD_AND_DRINK'],
+      ['foreign', 28, 'TRAVEL'],
+    ] as const) {
+      await db.query(`INSERT INTO pilot_transactions VALUES ($1,$2,'C',$3,$4)`, [
+        id,
+        key,
+        tx.date,
+        {
+          ...tx,
+          transaction_id: key,
+          account_id: 'C',
+          personal_finance_category: { primary: category },
+          amount,
+          pending: key === 'pending',
+          iso_currency_code: key === 'foreign' ? 'CAD' : 'USD',
+        },
+      ])
+    }
+    const totals = await spending(db, 'sandbox', { month })
+    assert.equal(totals.spent, '8.01')
+    assert.equal(totals.income, '3250.00')
+    assert.equal(totals.net, '3241.99')
+    assert.equal((await feed(db, 'sandbox', { account: id + ':C' })).total, 6)
     const recent = await store.action('partner', 'transactions', { account: 'A', id })
     assert.deepEqual(recent, [{ ...tx, amount: 11 }])
     await store.action('owner', 'exclude', { id, account: 'C', excluded: true })
@@ -182,10 +230,55 @@ test(
     assert.deepEqual((await other.overview('owner')).links, [])
     await store.action('owner', 'disconnect', { id })
     assert.equal(disconnect, true)
+    assert.equal((await db.query('SELECT 1 FROM household_daily WHERE link=$1', [id])).rowCount, 0)
     assert.equal((await store.overview('partner')).links.length, 1)
+    const hidden = (await store.action('partner', 'exchange', {
+      product: 'transactions',
+      publicToken: 'third',
+      institution: 'Hidden',
+      excludeNew: true,
+    })) as { id: string }
+    const last = (await store.overview('partner')).links.find((l) => l.id === hidden.id)!
+    assert.ok(last.accounts[0].excluded)
+    assert.equal(last.accounts[0].counted, false)
+
     assert.equal(
       (await db.query('SELECT * FROM pilot_transactions WHERE link=$1', [id])).rowCount,
       0,
     )
+  },
+)
+
+test(
+  'private valuations remain encrypted, shared and editable only by their author',
+  { skip: !connectionString },
+  async (t) => {
+    const { equity } = await import('../src/household/equity.ts')
+    const db = new Client({ connectionString })
+    await db.connect()
+    const schema = 'equity_' + randomUUID().replaceAll('-', '')
+    await db.query('CREATE SCHEMA ' + schema)
+    await db.query('SET search_path TO ' + schema)
+    t.after(async () => {
+      await db.query('DROP SCHEMA ' + schema + ' CASCADE')
+      await db.end()
+    })
+    process.env.PLAID_TOKEN_KEY = config.key.toString('hex')
+    const payload = {
+      action: 'save',
+      name: 'Demo Industries',
+      kind: 'RSUs',
+      value: '35.84',
+      day: '2025-01-01',
+    }
+    const [item] = await equity(db, 'partner', payload)
+    assert.equal(item.name, payload.name)
+    assert.ok(
+      !(await db.query('SELECT payload FROM household_equity')).rows[0].payload.includes(item.name),
+    )
+    assert.deepEqual(await equity(db, 'owner', { action: 'list' }), [item])
+    await assert.rejects(equity(db, 'owner', { ...payload, id: item.id }))
+    await assert.rejects(equity(db, 'owner', { action: 'remove', id: item.id }))
+    assert.deepEqual(await equity(db, 'partner', { action: 'remove', id: item.id }), [])
   },
 )

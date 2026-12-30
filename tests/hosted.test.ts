@@ -19,7 +19,13 @@ Object.assign(process.env, {
   PILOT_PAPER_ORDERS: 'true',
 })
 
-function call(path: string, body?: object, access = 'owner', adapters?: Adapters) {
+function call(
+  path: string,
+  body?: object,
+  access = 'owner',
+  adapters?: Adapters,
+  clerkId?: string,
+) {
   const headers = new Headers({
     'content-type': 'application/json',
     host: new URL(origin).host,
@@ -36,6 +42,7 @@ function call(path: string, body?: object, access = 'owner', adapters?: Adapters
       body: JSON.stringify(body),
     }),
     adapters,
+    async () => clerkId ?? null,
   )
 }
 
@@ -82,6 +89,25 @@ test(
     await db.query("INSERT INTO pilot_owner(id,public_key,counter) VALUES ('test',$1,0)", [
       Buffer.from('key'),
     ])
+    Object.assign(process.env, {
+      HOUSEHOLD_AUTH: 'clerk',
+      CLERK_OWNER_ID: 'user_1',
+      CLERK_PARTNER_ID: 'user_2',
+    })
+    assert.equal((await call('household')).status, 401)
+    assert.equal((await call('household', undefined, 'owner', undefined, 'user_3')).status, 403)
+    assert.equal(
+      (await call('household/budget', { month: '2026-01', limit: '2000' }, '', undefined, 'user_1'))
+        .status,
+      200,
+    )
+    assert.deepEqual(
+      await (await call('household/budget', { month: '2026-01' }, '', undefined, 'user_2')).json(),
+      { limit: '2000.00' },
+    )
+    assert.equal((await call('portfolio', undefined, '', undefined, 'user_1')).status, 401)
+    assert.equal((await call('household', undefined, token, undefined, 'user_2')).status, 403)
+    delete process.env.HOUSEHOLD_AUTH
     const invitation = await (await call('household/invite', {})).json()
     assert.equal((await (await call('auth/options', invitation, '')).json()).register, true)
     await call('household/invite', {})

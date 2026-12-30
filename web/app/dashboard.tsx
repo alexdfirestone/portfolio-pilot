@@ -330,7 +330,7 @@ export default function Dashboard({ children, hosted }: { children: ReactNode; h
                 </button>
               ),
             )}
-            {hosted && <a href="/accounts">Accounts</a>}
+            {hosted && <a href="/household">Household</a>}
           </nav>
           <button className="account" onClick={() => open('settings')}>
             {data && !error && <i />}

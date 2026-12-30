@@ -1,10 +1,12 @@
 'use client'
+import { PrivateEquity } from '../household/equity'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Plus, X, UserPlus, RefreshCw, Landmark, LockKeyhole } from 'lucide-react'
 import type { Overview } from '../../../src/household/store'
 import type { Transaction, Product } from '../../../src/household/plaid'
 import { request, money } from '../api'
 import dynamic from 'next/dynamic'
+import { BudgetView, Transactions, Positions, display } from '../household/views'
 import { link } from './link'
 
 const HistoryArchive = dynamic(() => import('./history'))
@@ -18,12 +20,6 @@ const products: Record<Product, string> = {
   investments: 'Investments',
   liabilities: 'Loans & payment details',
 }
-const display = (value: number | null, currency: string | null) =>
-  value === null
-    ? '—'
-    : currency === 'USD'
-      ? money(value)
-      : value.toLocaleString('en-US') + ' ' + (currency ?? '')
 function History({ id, account }: { id: string; account: string }) {
   const [rows, set] = useState<Transaction[]>([])
   const [error, fail] = useState('')
@@ -68,12 +64,33 @@ function History({ id, account }: { id: string; account: string }) {
   )
 }
 
-export default function Accounts({ children }: { children: ReactNode }) {
+export default function Accounts({
+  children,
+  accounts,
+}: {
+  children: ReactNode
+  accounts: boolean
+}) {
+  const [route, navigate] = useState(accounts ? 'accounts' : 'overview')
+  useEffect(() => {
+    if (accounts) return
+    const update = () => {
+      navigate(location.hash.slice(1) || 'overview')
+      window.scrollTo(0, 0)
+    }
+    update()
+    window.addEventListener('hashchange', update)
+    return () => window.removeEventListener('hashchange', update)
+  }, [accounts])
+  const section = route.split('/')[0]
+  const records = section === 'transactions' || section === 'holdings'
+
   const [data, set] = useState<Data>()
   const [panel, show] = useState<Panel | null>(null)
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   const [invite, share] = useState('')
+  const [excludeNew, exclude] = useState(false)
   const [product, pick] = useState<Product>('transactions')
   const dialog = useRef<HTMLDialogElement>(null)
   const init = useRef(false)
@@ -122,7 +139,8 @@ export default function Accounts({ children }: { children: ReactNode }) {
     if (!summary) return
     close()
     void run(async () => {
-      await link(summary.member, { product, id })
+      await link(summary.member, { product, id, excludeNew })
+      exclude(false)
       await load()
     })
   }
@@ -145,22 +163,27 @@ export default function Accounts({ children }: { children: ReactNode }) {
   )
   return (
     <>
-      <header>
+      <header className="homeNav">
         <div className="wrap">
-          <a className="brand" href={owner ? '/' : '/accounts'}>
+          <a className="brand" href="/household">
             <img src="/icon.svg" alt="" />
-            Portfolio Pilot
+            Household
           </a>
-          {owner && (
-            <nav>
-              <a href="/">Overview</a>
-              <a href="/simulate">Simulate</a>
-              <a href="/#activity">Activity</a>
-              <a href="/accounts" aria-current="page">
-                Accounts
+          <nav aria-label="Household">
+            {['overview', 'transactions', 'holdings', 'accounts'].map((item) => (
+              <a
+                key={item}
+                aria-current={section === item ? 'page' : undefined}
+                href={
+                  item === 'accounts'
+                    ? '/accounts'
+                    : '/household' + (item === 'overview' ? '' : '#' + item)
+                }
+              >
+                {item[0].toUpperCase() + item.slice(1)}
               </a>
-            </nav>
-          )}
+            ))}
+          </nav>
           <span className="houseTag">
             <LockKeyhole size={14} />
             {summary?.environment === 'sandbox' ? 'Sandbox' : 'Read only'}
@@ -168,90 +191,120 @@ export default function Accounts({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="wrap household">
-        <section className="hero">
-          {children}
-          <div className="heroContent">
-            <div className="valueLabel">Household net worth</div>
-            <h1>
-              {summary?.links.some((l) => l.accounts.some((a) => a.counted))
-                ? money(summary.net)
-                : '—'}
-            </h1>
-            {summary && summary.links.length > 0 && (
-              <div className="cash">
-                Assets <b>{money(summary.assets)}</b> Debt <b>{money(summary.debt)}</b>
-              </div>
-            )}
-            <div className="actions">
-              <button
-                className="primary"
-                disabled={busy || !summary}
-                onClick={() => show('connect')}
-              >
-                <Plus size={17} />
-                Connect
-              </button>
-              {owner && !data.joined && (
-                <button className="secondary" disabled={busy} onClick={() => show('invite')}>
-                  <UserPlus size={16} />
-                  Invite
-                </button>
+        {!records && (
+          <section className="hero">
+            {children}
+            <div className="heroContent">
+              <div className="valueLabel">Net worth</div>
+              <h1>
+                {summary?.links.some((l) => l.accounts.some((a) => a.counted))
+                  ? money(summary.net)
+                  : '—'}
+              </h1>
+              {summary && summary.links.length > 0 && (
+                <div className="cash">
+                  Assets <b>{money(summary.assets)}</b> Debt <b>{money(summary.debt)}</b>
+                </div>
               )}
+              <div className="actions">
+                {summary && (
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => {
+                      exclude(false)
+                      show('connect')
+                    }}
+                  >
+                    <Plus size={17} />
+                    Connect
+                  </button>
+                )}
+                {owner && !data.joined && (
+                  <button className="secondary" disabled={busy} onClick={() => show('invite')}>
+                    <UserPlus size={16} />
+                    Invite
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
         {!panel && alert}
         {!panel && busy && <p className="houseStatus">Loading…</p>}
-        {data && !summary && <p className="houseStatus">Plaid isn’t configured.</p>}
-        {summary?.links.map((c) => (
-          <section key={c.id} className="institution">
-            <div className="spread">
-              <h2>
-                <Landmark size={19} />
-                {c.institution}
-              </h2>
-              {c.mine && (
-                <button className="manage" disabled={busy} onClick={() => show({ connection: c })}>
-                  Manage
-                </button>
+        {data && !summary && <p className="houseStatus">Bank sync unavailable.</p>}
+        {data && !records && !accounts && <BudgetView active={!!summary} />}
+        {summary && section === 'transactions' && (
+          <Transactions data={summary} route={route} key={route} />
+        )}
+        {summary && section === 'holdings' && <Positions data={summary} />}
+        {accounts &&
+          summary?.links.map((c) => (
+            <section key={c.id} className="institution">
+              <div className="spread">
+                <h2>
+                  <Landmark size={19} />
+                  {c.institution}
+                </h2>
+                {c.mine && (
+                  <button
+                    className="manage"
+                    disabled={busy}
+                    onClick={() => show({ connection: c })}
+                  >
+                    Manage
+                  </button>
+                )}
+              </div>
+              <p>
+                {c.mine ? 'You' : 'Partner'} ·{' '}
+                {c.status === 'ready' && c.synced
+                  ? 'Synced ' +
+                    new Date(c.synced).toLocaleString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    })
+                  : c.status === 'reconnect'
+                    ? 'Reconnect required'
+                    : c.status === 'retry'
+                      ? 'Sync delayed'
+                      : 'Connecting'}
+              </p>
+              {c.historyStatus && c.product === 'transactions' && (
+                <p>
+                  {c.historyStatus === 'HISTORICAL_UPDATE_COMPLETE'
+                    ? 'Available history synced'
+                    : 'History still syncing'}
+                </p>
               )}
-            </div>
-            <p>
-              {c.mine ? 'You' : 'Partner'} ·{' '}
-              {c.status === 'ready' && c.synced
-                ? 'Synced ' +
-                  new Date(c.synced).toLocaleString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    hour: 'numeric',
-                    minute: '2-digit',
-                  })
-                : c.status === 'reconnect'
-                  ? 'Reconnect required'
-                  : c.status === 'retry'
-                    ? 'Sync delayed'
-                    : 'Connecting'}
-            </p>
-            {c.accounts.map((a) => (
-              <button
-                className="line accountRow"
-                key={a.id}
-                onClick={() => show({ connection: c, account: a })}
-              >
-                <span>
-                  {a.name}
-                  <small>
-                    {a.mask && '•• ' + a.mask}
-                    {!a.counted && (a.duplicate ? ' · Duplicate' : ' · Excluded')}
-                  </small>
-                </span>
-                <b>{display(a.current, a.currency)}</b>
-                <ChevronRight size={16} />
-              </button>
-            ))}
-          </section>
-        ))}
-        {data && <HistoryArchive member={data.member} />}
+              {c.accounts.map((a) => (
+                <button
+                  className="line accountRow"
+                  key={a.id}
+                  onClick={() => show({ connection: c, account: a })}
+                >
+                  <span>
+                    {a.name}
+                    <small>
+                      {a.mask && '•• ' + a.mask}
+                      {!a.counted && (a.duplicate ? ' · Duplicate' : ' · Excluded')}
+                    </small>
+                  </span>
+                  <b>{display(a.current, a.currency)}</b>
+                  <ChevronRight size={16} />
+                </button>
+              ))}
+            </section>
+          ))}
+        {data && accounts && <PrivateEquity member={data.member} />}
+        {data && accounts && <HistoryArchive member={data.member} />}
+        {owner && (
+          <a className="pilotBack" href="/">
+            Portfolio Pilot <ChevronRight size={14} />
+          </a>
+        )}
         <dialog
           ref={dialog}
           onCancel={close}
@@ -308,6 +361,14 @@ export default function Accounts({ children }: { children: ReactNode }) {
                     ))}
                   </select>
                 </label>
+                <label className="countLink">
+                  <input
+                    type="checkbox"
+                    checked={excludeNew}
+                    onChange={(e) => exclude(e.target.checked)}
+                  />
+                  Exclude new accounts from net worth
+                </label>
                 <p>Shared with your household. Link joint accounts once.</p>
                 {summary?.environment === 'production' && (
                   <p>Paid Plaid subscription · {product}</p>
@@ -323,6 +384,16 @@ export default function Accounts({ children }: { children: ReactNode }) {
                 <div className="line">
                   Balance<b>{display(account.current, account.currency)}</b>
                 </div>
+                {account.available != null && (
+                  <div className="line">
+                    Available<b>{display(account.available, account.currency)}</b>
+                  </div>
+                )}
+                {account.limit != null && (
+                  <div className="line">
+                    Limit<b>{display(account.limit, account.currency)}</b>
+                  </div>
+                )}
                 {account.due && (
                   <div className="line">
                     Due<b>{account.due}</b>
@@ -348,7 +419,7 @@ export default function Accounts({ children }: { children: ReactNode }) {
                       {h.name}
                       <small>{h.quantity} units</small>
                     </span>
-                    <b>{display(h.value, account.currency)}</b>
+                    <b>{display(h.value, h.iso_currency_code ?? account.currency)}</b>
                   </div>
                 ))}
                 {connection.product === 'transactions' && (

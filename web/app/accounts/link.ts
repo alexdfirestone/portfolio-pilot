@@ -1,7 +1,7 @@
 import type { Member, Product } from '../../../src/household/plaid'
 import { request } from '../api'
 
-type Flow = { token: string; product: Product; id?: string; member: Member }
+type Flow = { token: string; product: Product; excludeNew?: boolean; id?: string; member: Member }
 type Handler = { open(): void; destroy(): void }
 type Link = {
   create(options: {
@@ -27,7 +27,10 @@ async function script() {
   return browser.Plaid
 }
 
-export async function link(member: Member, start?: { product: Product; id?: string }) {
+export async function link(
+  member: Member,
+  start?: { product: Product; excludeNew?: boolean; id?: string },
+) {
   const sdk = await script()
   let flow: Flow
   if (start) {
@@ -65,7 +68,12 @@ export async function link(member: Member, start?: { product: Product; id?: stri
     )
     if (!result) return
     if (flow.id) await request('household/sync', { id: flow.id })
-    else await request('household/exchange', { ...result, product: flow.product })
+    else
+      await request('household/exchange', {
+        ...result,
+        product: flow.product,
+        excludeNew: flow.excludeNew,
+      })
   } finally {
     sessionStorage.removeItem(storageKey)
   }

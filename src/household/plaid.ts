@@ -35,19 +35,35 @@ const account = z.object({
   account_id: z.string(),
   name: z.string(),
   mask: z.string().nullish(),
+  subtype: z.string().nullish(),
   type: z.string(),
   persistent_account_id: z.string().nullish(),
-  balances: z.object({ current: z.number().nullable(), iso_currency_code: z.string().nullable() }),
+  balances: z.object({
+    available: z.number().nullish(),
+    limit: z.number().nullish(),
+    current: z.number().nullable(),
+    iso_currency_code: z.string().nullable(),
+  }),
 })
 const transaction = z.object({
   transaction_id: z.string(),
+  pending_transaction_id: z.string().nullish(),
+  authorized_date: z.iso.date().nullish(),
+  merchant_entity_id: z.string().nullish(),
+  payment_channel: z.string().nullish(),
   account_id: z.string(),
   date: z.iso.date(),
   amount: z.number(),
   name: z.string(),
   merchant_name: z.string().nullish(),
   pending: z.boolean(),
-  personal_finance_category: z.object({ primary: z.string() }).nullish(),
+  personal_finance_category: z
+    .object({
+      primary: z.string(),
+      detailed: z.string().optional(),
+      confidence_level: z.string().nullish(),
+    })
+    .nullish(),
   iso_currency_code: z.string().nullable(),
 })
 const page = z.object({
@@ -55,6 +71,7 @@ const page = z.object({
   modified: z.array(transaction),
   removed: z.array(z.object({ transaction_id: z.string() })),
   next_cursor: z.string(),
+  transactions_update_status: z.string().nullish(),
   has_more: z.boolean(),
 })
 const accounts = z.object({ accounts: z.array(account) })
@@ -64,6 +81,10 @@ const holdings = accounts.extend({
       account_id: z.string(),
       security_id: z.string(),
       quantity: z.number(),
+      cost_basis: z.number().nullish(),
+      institution_price: z.number().nullish(),
+      institution_price_as_of: z.string().nullish(),
+      iso_currency_code: z.string().nullish(),
       institution_value: z.number().nullable(),
     }),
   ),
@@ -71,6 +92,9 @@ const holdings = accounts.extend({
     z.object({
       security_id: z.string(),
       ticker_symbol: z.string().nullable(),
+      type: z.string().nullish(),
+      cusip: z.string().nullish(),
+      isin: z.string().nullish(),
       name: z.string().nullable(),
     }),
   ),
@@ -83,10 +107,14 @@ const liability = z.object({
 })
 const loans = accounts.extend({ liabilities: z.record(z.string(), z.array(liability).nullable()) })
 
+type Holding = z.infer<typeof holdings>['holdings'][number] & {
+  name: string
+  security?: z.infer<typeof holdings>['securities'][number]
+}
 export type Account = z.infer<typeof account> & {
   due?: string | null
   payment?: number | null
-  holdings?: { name: string; quantity: number; value: number | null }[]
+  holdings?: (Holding & { value: number | null })[]
 }
 export type Transaction = z.infer<typeof transaction>
 export class PlaidError extends Problem {
@@ -159,16 +187,18 @@ export function plaid(config: Settings, request = fetch) {
     async balances(access_token: string, product: Product): Promise<Account[]> {
       if (product === 'investments') {
         const data = await call('investments/holdings/get', { access_token }, holdings)
-        const symbols = new Map(
-          data.securities.map((s) => [s.security_id, s.ticker_symbol || s.name || 'Holding']),
-        )
+        const symbols = new Map(data.securities.map((s) => [s.security_id, s]))
         return data.accounts.map((a) => ({
           ...a,
           holdings: data.holdings
             .filter((h) => h.account_id === a.account_id)
             .map((h) => ({
-              name: symbols.get(h.security_id) ?? 'Holding',
-              quantity: h.quantity,
+              ...h,
+              security: symbols.get(h.security_id),
+              name:
+                symbols.get(h.security_id)?.ticker_symbol ||
+                symbols.get(h.security_id)?.name ||
+                'Holding',
               value: h.institution_value,
             })),
         }))

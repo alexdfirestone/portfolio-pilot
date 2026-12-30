@@ -199,7 +199,7 @@ export default function Simulator({ children, hosted }: { children: ReactNode; h
               Simulate
             </a>
             <a href="/#activity">Activity</a>
-            {hosted && <a href="/accounts">Accounts</a>}
+            {hosted && <a href="/household">Household</a>}
           </nav>
           <span className="sandbox">
             <FlaskConical size={15} /> Preview

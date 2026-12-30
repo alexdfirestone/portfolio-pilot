@@ -1,3 +1,4 @@
+import { prepareLedger, feed, spending } from './ledger.ts'
 import { randomUUID } from 'node:crypto'
 import { seal, open } from './encryption.ts'
 import type { Client } from 'pg'
@@ -25,6 +26,8 @@ type Link = {
   accounts: Account[]
   excluded: string[]
   synced: Date | null
+  history_status: string | null
+  exclude_new: boolean
   status: 'loading' | 'ready' | 'retry' | 'reconnect'
 }
 
@@ -48,6 +51,7 @@ export async function household(db: Client, config: Settings, request = fetch) {
     CREATE INDEX IF NOT EXISTS pilot_recent ON pilot_transactions(link,account,date DESC);
   `,
   )
+  await prepareLedger(db)
   const provider = plaid(config, request)
   const env = config.environment
 
@@ -78,7 +82,13 @@ export async function household(db: Client, config: Settings, request = fetch) {
     return connection(id, member, async (link, token) => {
       try {
         const balances = await provider.balances(token, link.product)
+        const excluded = new Set(link.excluded)
+        if (link.exclude_new) {
+          const known = new Set(link.accounts.map((a) => a.account_id))
+          for (const a of balances) if (!known.has(a.account_id)) excluded.add(a.account_id)
+        }
         const changes = new Map<string, Transaction | null>()
+        let historyStatus = link.history_status
         let cursor = link.cursor ?? undefined
         if (link.product === 'transactions') {
           // A pagination mutation or timeout leaves the old cursor intact for the next sync.
@@ -86,6 +96,7 @@ export async function household(db: Client, config: Settings, request = fetch) {
             const page = await provider.changes(token, cursor)
             for (const tx of [...page.added, ...page.modified]) changes.set(tx.transaction_id, tx)
             for (const tx of page.removed) changes.set(tx.transaction_id, null)
+            historyStatus = page.transactions_update_status ?? historyStatus
             cursor = page.next_cursor
             if (!page.has_more) break
           }
@@ -108,8 +119,14 @@ export async function household(db: Client, config: Settings, request = fetch) {
               [id, JSON.stringify(upserts)],
             )
           await db.query(
-            `UPDATE pilot_links SET accounts=$2,cursor=$3,synced=now(),status='ready' WHERE id=$1`,
-            [id, JSON.stringify(balances), cursor],
+            `UPDATE pilot_links SET accounts=$2,cursor=$3,synced=now(),history_status=$4,excluded=$5,status='ready' WHERE id=$1`,
+            [id, JSON.stringify(balances), cursor, historyStatus, [...excluded]],
+          )
+          await db.query(
+            `INSERT INTO household_daily(link,day,accounts)
+             VALUES($1,(now() AT TIME ZONE 'UTC')::date,$2)
+             ON CONFLICT(link,day) DO UPDATE SET accounts=excluded.accounts,observed=now()`,
+            [id, JSON.stringify(balances)],
           )
           await db.query('COMMIT')
         } catch (e) {
@@ -126,11 +143,16 @@ export async function household(db: Client, config: Settings, request = fetch) {
     })
   }
 
-  async function overview(member: Member) {
+  async function overview(member: Member, day?: string) {
     const { rows } = await db.query<Link>(
-      `SELECT id,member,product,institution,accounts,excluded,status,synced
-      FROM pilot_links WHERE environment=$1 ORDER BY created`,
-      [env],
+      day
+        ? `SELECT l.id,l.member,l.product,l.institution,d.accounts,l.excluded,'ready' AS status,d.observed AS synced
+        FROM pilot_links l JOIN LATERAL (
+          SELECT accounts,observed FROM household_daily WHERE link=l.id AND day <= $2 ORDER BY day DESC LIMIT 1
+        ) d ON true WHERE l.environment=$1 ORDER BY l.created,l.id`
+        : `SELECT id,member,product,institution,accounts,excluded,status,synced,history_status
+      FROM pilot_links WHERE environment=$1 ORDER BY created,id`,
+      day ? [env, day] : [env],
     )
     const linked = new Set<string>()
     let assets = 0,
@@ -141,6 +163,7 @@ export async function household(db: Client, config: Settings, request = fetch) {
       product: row.product,
       institution: row.institution,
       status: row.status,
+      historyStatus: row.history_status,
       synced: row.synced?.toISOString() ?? null,
       accounts: row.accounts.map((a) => {
         const { current, iso_currency_code: currency } = a.balances
@@ -157,6 +180,9 @@ export async function household(db: Client, config: Settings, request = fetch) {
           name: a.name,
           mask: a.mask,
           type: a.type,
+          subtype: a.subtype,
+          available: a.balances.available,
+          limit: a.balances.limit,
           current,
           currency,
           counted,
@@ -179,25 +205,39 @@ export async function household(db: Client, config: Settings, request = fetch) {
   }
 
   async function action(member: Member, path: string, body: unknown) {
+    if (path === 'feed') return feed(db, env, body)
+    if (path === 'spending') return spending(db, env, body)
+    if (path === 'snapshot')
+      return overview(member, z.object({ day: z.iso.date() }).parse(body).day)
     if (path === 'link') {
       const { product } = z.object({ product: products }).parse(body)
       return provider.link(member, product)
     }
     if (path === 'exchange') {
-      const { product, institution, publicToken } = z
+      const { product, institution, publicToken, excludeNew } = z
         .object({
           product: products,
           institution: z.string().trim().min(1).max(300),
           publicToken: z.string().min(1),
+          excludeNew: z.boolean().default(false),
         })
         .parse(body)
       const id = randomUUID()
       const { access_token, item_id } = await provider.exchange(publicToken)
       // Persist the token before fetching optional data. A sync failure never requires a new paid link.
       const saved = await db.query(
-        `INSERT INTO pilot_links(id,environment,item,member,product,institution,token)
-        VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(environment,item) DO NOTHING`,
-        [id, env, item_id, member, product, institution, seal(access_token, config.key, env + id)],
+        `INSERT INTO pilot_links(id,environment,item,member,product,institution,token,exclude_new)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(environment,item) DO NOTHING`,
+        [
+          id,
+          env,
+          item_id,
+          member,
+          product,
+          institution,
+          seal(access_token, config.key, env + id),
+          excludeNew,
+        ],
       )
       if (!saved.rowCount) throw new Problem(409, 'Already connected')
       await sync(id, member)
@@ -247,7 +287,7 @@ export async function household(db: Client, config: Settings, request = fetch) {
   async function refresh() {
     const { rows } = await db.query(
       `SELECT id FROM pilot_links WHERE environment=$1 AND status<>'reconnect'
-      AND (synced IS NULL OR synced < now()-interval '5 hours') ORDER BY synced NULLS FIRST`,
+      AND (synced IS NULL OR synced < now()-interval '5 hours') ORDER BY synced NULLS FIRST,created`,
       [env],
     )
     const until = Date.now() + 220000

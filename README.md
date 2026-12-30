@@ -32,7 +32,7 @@ For integration tests use a separate disposable PostgreSQL database with `PILOT_
 
 ## Household accounts on Vercel
 
-The hosted **Accounts** tab supports one owner and one invited partner. Both see all linked balances, transactions and holdings. Each manages their own connections. The owner alone can use the investment features. The agent token cannot read household data. The app never combines paper cash or simulated portfolios with household net worth.
+Open **Household** at `/household` and manage links under **Accounts**. See the [Household guide](docs/household.md) for Clerk, the data model, sample data and sync limits. The hosted app supports one owner and one partner. Both see all linked balances, transactions and holdings. Each manages their own connections. The owner alone can use the investment features. The agent token cannot read household data. The app never combines paper cash or simulated portfolios with household net worth.
 
 1. In the [Plaid Dashboard](https://dashboard.plaid.com/), apply for Pay as you go and check the [pricing and billing terms](https://plaid.com/docs/account/billing/). Request the products you need. Complete Link setup, data transparency and institution-specific OAuth requirements. Register the exact redirect URI formed by appending `/accounts` to `PILOT_WEB_ORIGIN`.
 2. Configure these server-only variables in Vercel Production and redeploy. Use a dedicated sandbox environment with test credentials for initial validation. Each environment has its own links. Changing environments does **not** disconnect or stop billing for earlier links.
@@ -44,7 +44,7 @@ The hosted **Accounts** tab supports one owner and one invited partner. Both see
 | `PLAID_SECRET` | Matching environment secret, marked Sensitive |
 | `PLAID_TOKEN_KEY` | Independent random 32-byte key encoded as 64 hexadecimal characters, marked Sensitive. Generate once. Replacing it makes existing tokens unreadable. |
 
-3. In **Accounts**, select **Invite** to create a private, single-use link valid for 15 minutes. Share it securely with your partner. Creating another invitation invalidates the previous one. Each person signs in with their own passkey. There is no self-service member replacement.
+3. In passkey mode, in **Accounts**, select **Invite** to create a private, single-use link valid for 15 minutes. Share it securely with your partner. Creating another invitation invalidates the previous one. Each person signs in with their own passkey. There is no self-service member replacement.
 4. Choose **Connect**. Each new connection requests one product. Banks and cards use Transactions, brokerages use Investments, and payment details use Liabilities. A new production link can start a paid subscription. Link joint accounts once. Persistent account IDs help identify duplicates when available. Tap a balance to manually exclude it from net worth. This does not affect billing or sharing. Only USD balances with known amounts count.
 5. Check the first balances against the institution. Initial transaction history may take time. **Manage → Sync** pulls the latest available data. **Reconnect** repairs the existing connection. **Disconnect** calls Plaid item removal and deletes cached data for the connection. Confirm removal in Plaid before changing secrets or retiring the deployment.
 
