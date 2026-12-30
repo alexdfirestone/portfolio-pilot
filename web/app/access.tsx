@@ -4,35 +4,20 @@ import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { Fingerprint } from 'lucide-react'
 import { request } from './api'
 
-type Status = { registered: boolean; signedIn: boolean; role?: string }
+type Status = { registered: boolean; signedIn: boolean }
 type Options = { id: string } & (
   | { register: true; options: Parameters<typeof startRegistration>[0]['optionsJSON'] }
   | { register: false; options: Parameters<typeof startAuthentication>[0]['optionsJSON'] }
 )
 
-export default function Access({
-  children,
-  household = false,
-}: {
-  children: ReactNode
-  household?: boolean
-}) {
+export default function Access({ children }: { children: ReactNode }) {
   const [status, set] = useState<Status>()
-  const [invite, join] = useState(false)
   const [code, change] = useState('')
   const [error, fail] = useState('')
   const [busy, wait] = useState(false)
   useEffect(() => {
-    if (location.hash.startsWith('#join=')) {
-      change(location.hash.slice(6))
-      join(true)
-      history.replaceState(null, '', location.pathname)
-    }
     request<Status>('auth/status')
-      .then((s) => {
-        if (s.role === 'partner' && !household) location.replace('/household')
-        else set(s)
-      })
+      .then(set)
       .catch((e) => fail(e.message))
     const expired = () => set({ registered: true, signedIn: false })
     window.addEventListener('pilot-expired', expired)
@@ -48,9 +33,7 @@ export default function Access({
         : await startAuthentication({ optionsJSON: challenge.options })
       await request('auth/verify', { id: challenge.id, response })
       change('')
-      const status = await request<Status>('auth/status')
-      if (status.role === 'partner' && !household) location.replace('/household')
-      else set(status)
+      set({ registered: true, signedIn: true })
     } catch (e) {
       fail((e as Error).message)
     } finally {
@@ -77,7 +60,7 @@ export default function Access({
     <main className="access">
       <div className="brand">
         <img src="/icon.svg" alt="" />
-        {household ? 'Household' : 'Portfolio Pilot'}
+        Portfolio Pilot
       </div>
       {status && (
         <>
@@ -93,11 +76,7 @@ export default function Access({
           )}
           <button className="primary" disabled={busy} onClick={signIn}>
             <Fingerprint size={18} />
-            {invite
-              ? 'Join household with passkey'
-              : status.registered
-                ? 'Sign in with passkey'
-                : 'Create passkey'}
+            {status.registered ? 'Sign in with passkey' : 'Create passkey'}
           </button>
         </>
       )}

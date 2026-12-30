@@ -846,36 +846,3 @@ nav a[aria-current]:after {
   text-decoration: none;
   font-weight: 550;
 }
-
-@media (max-width: 940px) {
-  nav:has(a[href='/household']) {
-    gap: 14px;
-  }
-}
-@media (min-width: 671px) and (max-width: 810px) {
-  header .wrap:has(a[href='/household']) {
-    height: auto;
-    flex-wrap: wrap;
-    padding-top: 16px;
-    row-gap: 10px;
-  }
-  nav:has(a[href='/household']) {
-    position: static;
-    transform: none;
-    width: 100%;
-    order: 3;
-    height: 44px;
-    gap: 26px;
-  }
-}
-@media (max-width: 670px) {
-  nav:has(a[href='/household']) {
-    gap: 6px;
-    justify-content: space-between;
-  }
-}
-@media (max-width: 355px) {
-  nav:has(a[href='/household']) :is(a, button) {
-    font-size: 12px;
-  }
-}

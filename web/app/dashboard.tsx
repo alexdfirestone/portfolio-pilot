@@ -258,7 +258,7 @@ function Receipt({ id, refresh }: { id: string; refresh: () => void }) {
   )
 }
 
-export default function Dashboard({ children, hosted }: { children: ReactNode; hosted: boolean }) {
+export default function Dashboard({ children }: { children: ReactNode }) {
   const [data, set] = useState<Snapshot>()
   const [health, setHealth] = useState<Health>()
   const [error, fail] = useState('')
@@ -330,7 +330,6 @@ export default function Dashboard({ children, hosted }: { children: ReactNode; h
                 </button>
               ),
             )}
-            {hosted && <a href="/household">Household</a>}
           </nav>
           <button className="account" onClick={() => open('settings')}>
             {data && !error && <i />}

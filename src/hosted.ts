@@ -1,9 +1,3 @@
-import { equity } from './household/equity.ts'
-import { usesClerk, householdMember } from './household/access.ts'
-import { budget } from './household/ledger.ts'
-import { archive } from './household/archive.ts'
-import { settings } from './household/plaid.ts'
-import { household } from './household/store.ts'
 import { Client } from 'pg'
 import { z } from 'zod'
 import { passkeys, matches } from './passkeys.ts'
@@ -43,16 +37,12 @@ function database() {
   return new Client({ connectionString, connectionTimeoutMillis: 10000, statement_timeout: 15000 })
 }
 
-export async function hostedRequest(
-  request: Request,
-  adapters?: Adapters,
-  clerkIdentity?: () => Promise<string | null>,
-) {
+export async function hostedRequest(request: Request, adapters?: Adapters) {
   const { method, headers } = request
   const url = new URL(request.url)
   const path = url.pathname.slice('/api/'.length)
   const bearer = headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1]
-  const cron = method === 'GET' && (path === 'cron' || path === 'household/cron')
+  const cron = method === 'GET' && path === 'cron'
   const agent = matches(bearer, process.env.PILOT_AGENT_TOKEN)
   const origin = process.env.PILOT_WEB_ORIGIN
   if (
@@ -68,7 +58,6 @@ export async function hostedRequest(
   } else if (agent) {
     if (
       path.startsWith('auth/') ||
-      path.startsWith('household') ||
       (path !== 'scenarios' && !(method === 'GET' || (method === 'POST' && path === 'preview')))
     )
       return json({ error: 'Agent access is limited to planning.' }, 403)
@@ -84,8 +73,7 @@ export async function hostedRequest(
   let db: Client | undefined
   try {
     const text = method === 'GET' ? '' : await request.text()
-    if (text.length > (path === 'household/archive/write' ? 1410000 : 131072))
-      throw new Problem(413, 'Payload too large')
+    if (text.length > 131072) throw new Problem(413, 'Payload too large')
     const body = text ? JSON.parse(text) : {}
     db = database()
     db.on('error', () => console.error('PostgreSQL connection interrupted'))
@@ -93,12 +81,8 @@ export async function hostedRequest(
     if (!cron && !agent) {
       const auth = await passkeys(db, origin)
       const session = headers.get('cookie')?.match(/(?:^|;\s*)__Host-pilot=([\w-]+)/)?.[1] ?? ''
-      const clerk = usesClerk() && (path === 'household' || path.startsWith('household/'))
-      const role = clerk
-        ? householdMember((await clerkIdentity?.()) ?? null)
-        : await auth.role(session)
       if (path === 'auth/status' && method === 'GET')
-        return json({ registered: await auth.registered(), signedIn: !!role, role })
+        return json({ registered: await auth.registered(), signedIn: await auth.signedIn(session) })
       if (method === 'POST') {
         if (path === 'auth/options')
           return json(await auth.options(z.string().optional().parse(body.code)))
@@ -108,43 +92,7 @@ export async function hostedRequest(
           return json({ signedIn: false }, 200, '')
         }
       }
-      if (!role) throw new Problem(401, 'Sign in with your passkey.')
-      if (path === 'household' && method === 'GET') {
-        const config = settings(origin)
-        const joined = !!(await db.query('SELECT 1 FROM pilot_partner')).rowCount
-        const summary = config
-          ? await (await household(db, config)).overview(role)
-          : { member: role, environment: null }
-        return json({ ...summary, joined: clerk || joined })
-      }
-      if (path.startsWith('household/') && method === 'POST') {
-        if (path === 'household/equity') return json(await equity(db, role, body))
-        if (path.startsWith('household/archive/')) {
-          return json(await archive(db, role, path.slice('household/archive/'.length), body))
-        }
-        if (!clerk && path === 'household/invite' && role === 'owner')
-          return json(await auth.invite())
-        const config = settings(origin)
-        if (path === 'household/budget')
-          return json(
-            await budget(
-              db,
-              config?.environment ??
-                (process.env.PLAID_ENV === 'sandbox' ? 'sandbox' : 'production'),
-              body,
-            ),
-          )
-        if (!config) throw new Problem(503, 'Plaid is not configured.')
-        return json(
-          await (await household(db, config)).action(role, path.slice('household/'.length), body),
-        )
-      }
-      if (role !== 'owner') throw new Problem(403, 'Owner access required.')
-    }
-    if (cron && path === 'household/cron') {
-      const config = settings(origin)
-      if (!config) return json({ enabled: false })
-      return json(await (await household(db, config)).refresh())
+      if (!(await auth.signedIn(session))) throw new Problem(401, 'Sign in with your passkey.')
     }
     const { store, scenarios } = await postgres(db)
     if (path === 'scenarios') {

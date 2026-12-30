@@ -19,13 +19,7 @@ Object.assign(process.env, {
   PILOT_PAPER_ORDERS: 'true',
 })
 
-function call(
-  path: string,
-  body?: object,
-  access = 'owner',
-  adapters?: Adapters,
-  clerkId?: string,
-) {
+function call(path: string, body?: object, access = 'owner', adapters?: Adapters) {
   const headers = new Headers({
     'content-type': 'application/json',
     host: new URL(origin).host,
@@ -42,7 +36,6 @@ function call(
       body: JSON.stringify(body),
     }),
     adapters,
-    async () => clerkId ?? null,
   )
 }
 
@@ -51,8 +44,6 @@ test('cron and planning credentials grant no paper submission rights', async () 
   assert.equal((await call('cron', undefined, token)).status, 401)
   assert.equal((await call('deposits', { amount: '100' }, token)).status, 403)
   assert.equal((await call('auth/options', {}, token)).status, 403)
-  assert.equal((await call('household', undefined, token)).status, 403)
-  assert.equal((await call('household/cron', undefined, '')).status, 401)
 })
 
 const connectionString = process.env.PILOT_TEST_DATABASE_URL
@@ -86,38 +77,6 @@ test(
     await db.query('INSERT INTO pilot_sessions(hash) VALUES ($1)', [
       createHash('sha256').update(session).digest(),
     ])
-    await db.query("INSERT INTO pilot_owner(id,public_key,counter) VALUES ('test',$1,0)", [
-      Buffer.from('key'),
-    ])
-    Object.assign(process.env, {
-      HOUSEHOLD_AUTH: 'clerk',
-      CLERK_OWNER_ID: 'user_1',
-      CLERK_PARTNER_ID: 'user_2',
-    })
-    assert.equal((await call('household')).status, 401)
-    assert.equal((await call('household', undefined, 'owner', undefined, 'user_3')).status, 403)
-    assert.equal(
-      (await call('household/budget', { month: '2026-01', limit: '2000' }, '', undefined, 'user_1'))
-        .status,
-      200,
-    )
-    assert.deepEqual(
-      await (await call('household/budget', { month: '2026-01' }, '', undefined, 'user_2')).json(),
-      { limit: '2000.00' },
-    )
-    assert.equal((await call('portfolio', undefined, '', undefined, 'user_1')).status, 401)
-    assert.equal((await call('household', undefined, token, undefined, 'user_2')).status, 403)
-    delete process.env.HOUSEHOLD_AUTH
-    const invitation = await (await call('household/invite', {})).json()
-    assert.equal((await (await call('auth/options', invitation, '')).json()).register, true)
-    await call('household/invite', {})
-    assert.equal((await call('auth/options', invitation, '')).status, 403)
-    await db.query('UPDATE pilot_sessions SET partner=true')
-    assert.equal((await (await call('household')).json()).member, 'partner')
-    assert.equal((await call('scenarios')).status, 403)
-    assert.equal((await call('deposits', {})).status, 403)
-    assert.equal((await call('summary')).status, 403)
-    await db.query('UPDATE pilot_sessions SET partner=false')
     const snapshot = {
       name: 'Mirror',
       rows: [

@@ -1,4 +1,3 @@
-import { auth } from '@clerk/nextjs/server'
 import { hosted, hostedRequest } from '../../../../src/hosted'
 import { dashboardAccess } from '../../../../src/dashboard-access'
 export const maxDuration = 300
@@ -9,7 +8,7 @@ const routes: Record<string, RegExp> = {
   PUT: /^portfolio$/,
 }
 async function proxy(request: Request) {
-  if (hosted()) return hostedRequest(request, undefined, async () => (await auth()).userId)
+  if (hosted()) return hostedRequest(request)
   const url = new URL(request.url)
   const path = url.pathname.slice('/api/'.length)
   if (!dashboardAccess(request))
