@@ -336,7 +336,9 @@ export default function Accounts({
             </button>
             {panel === 'connect' && (
               <>
-                <h2>Connect with Plaid</h2>
+                <h2>
+                  {summary?.environment === 'sandbox' ? 'Plaid Sandbox' : 'Connect with Plaid'}
+                </h2>
                 <label className="basis">
                   Account type
                   <select value={product} onChange={(e) => pick(e.target.value as Product)}>
@@ -366,7 +368,14 @@ export default function Accounts({
                   />
                   Exclude new accounts from net worth
                 </label>
-                <p>Shared with your household. Link joint accounts once.</p>
+                {summary?.environment === 'sandbox' ? (
+                  <p>
+                    Test accounts only. Try First Platypus Bank with <b>user_good</b> /{' '}
+                    <b>pass_good</b>.
+                  </p>
+                ) : (
+                  <p>Shared with your household. Link joint accounts once.</p>
+                )}
                 {summary?.environment === 'production' && (
                   <p>
                     {
